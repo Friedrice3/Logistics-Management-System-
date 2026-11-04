@@ -1,0 +1,8 @@
+{
+  "name": "logistics-management-system",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {"start": "node --env-file=.env server.js", "db:init": "node --env-file=.env setup.js", "test": "node --test auth.test.js"},
+  "dependencies": {"express": "^5.1.0", "pg": "^8.16.3"}
+}
