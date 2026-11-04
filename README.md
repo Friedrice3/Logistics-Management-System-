@@ -1,12 +1,18 @@
 # Before read and use this repo
+```
 目前tech stack:     
 backend : node.js (javascript)      
 frontend : html + css
 DB : supabase (postgresSQL);我知道文檔裡原來寫的是 oracle sql語法 ,我會找東西轉譯 不用擔心正常寫就行了      
 現在有什麼？： 一個login ，資料存在了supabase   
-怎麼連接？： 找我'FriedRice3' 要證書和access url    
-請 **絕對** 不要將證書和.env推上GitHub         
+怎麼連接？： 找我 'FriedRice3' 要證書和access url    
+請 絕對  不要將 數據庫證書 和.env 推上 GitHub 後果非常嚴重  
+請 絕對  不要將 數據庫證書 和.env 推上 GitHub 後果非常嚴重    
+請 絕對  不要將 數據庫證書 和.env 推上 GitHub 後果非常嚴重         
+如果你要做事 想修改代碼 請先fork一個分支 在自己分支修改後提出 PR(Pull Request) 後通知我 我會合併    
+請不要直接修改主倉庫    
 下面的部分由ai生成 我不排除會有大改動（包括網站流程）   
+```
 
 # Logistics Management System — Supabase direct connection
 
