@@ -1,0 +1,307 @@
+:root {
+  --ink: #182d2a;
+  --muted: #60736b;
+  --green: #176b52;
+  --green-dark: #10513f;
+  --line: #dce5de;
+  --surface: #ffffff;
+  --background: #f6f8f5;
+  --soft-green: #e8f0e8;
+  --error: #a32c24;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  scroll-padding-top: 24px;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--background);
+  font:
+    15px / 1.6 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang TC',
+    sans-serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  min-height: 44px;
+  border: 0;
+  cursor: pointer;
+  transition: background 150ms;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 3px solid #468c73;
+  outline-offset: 4px;
+}
+
+input {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 13px;
+  border: 1px solid #9eafa4;
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--surface);
+}
+
+label {
+  display: block;
+  margin: 20px 0 8px;
+  font-weight: 600;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 12px;
+  font-size: 32px;
+  line-height: 1.35;
+  letter-spacing: -1px;
+}
+
+h2 {
+  margin-bottom: 8px;
+  font-size: 18px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 27px;
+  font-weight: 750;
+  letter-spacing: -1px;
+}
+
+.brand-dot {
+  color: var(--green);
+}
+
+.logo {
+  display: grid;
+  width: 35px;
+  height: 38px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--surface);
+  background: var(--green);
+  font-size: 24px;
+}
+
+.eyebrow {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 11px 18px;
+  border-radius: 7px;
+  color: var(--surface);
+  background: var(--green);
+  font-weight: 600;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--green-dark);
+}
+
+.full {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.skip:focus {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  padding: 12px;
+  color: var(--green);
+  background: var(--surface);
+}
+
+.session-loading {
+  display: flex;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 20px;
+  color: var(--muted);
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--line);
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.notice {
+  margin: 0;
+  padding: 20px;
+  color: var(--ink);
+  background: var(--soft-green);
+}
+
+.notification {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 5;
+  max-width: min(420px, calc(100% - 48px));
+  margin: 0;
+  padding: 14px 20px;
+  border-radius: 8px;
+  color: var(--surface);
+  background: var(--ink);
+  box-shadow: 0 4px 20px #0002;
+}
+
+.error {
+  min-height: 24px;
+  margin: 12px 0;
+  color: var(--error);
+  font-size: 13px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.form-grid .field {
+  min-width: 0;
+}
+
+.form-grid label {
+  margin: 0 0 8px;
+}
+
+.full-width {
+  grid-column: 1 / -1;
+}
+
+.field-help,
+.optional,
+.small-text {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.field-help {
+  display: block;
+  margin-top: 8px;
+}
+
+.optional {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+.small-text {
+  margin: 12px 0 0;
+}
+
+.section-heading {
+  margin-bottom: 24px;
+}
+
+.section-heading p {
+  margin-bottom: 0;
+  font-size: 14px;
+}
+
+.error.is-success {
+  color: var(--green);
+}
+
+@media (max-width: 480px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+main {
+  min-width: 0;
+}
+
+@media (max-width: 740px) {
+  body,
+  input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

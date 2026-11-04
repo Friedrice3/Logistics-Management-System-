@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#176b52" />
+    <title>註冊 · Parcel</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/auth.css" />
+    <script type="module" src="/js/register.js"></script>
+  </head>
+  <body>
+    <noscript><p class="notice">請啟用 JavaScript 後重新整理，以使用物流管理系統。</p></noscript>
+    <main id="auth-page" class="login-layout">
+      <a class="skip" href="#register-form">跳至註冊表單</a>
+      <section class="intro" aria-labelledby="intro-heading">
+        <div class="brand" aria-label="Parcel">
+          <span class="logo" aria-hidden="true">P</span>
+          <span>parcel<span class="brand-dot">.</span></span>
+        </div>
+        <span class="eyebrow">LOGISTICS MANAGEMENT</span>
+        <h1 id="intro-heading">每一件貨物，<br />都有清晰的下一步。</h1>
+        <p>連結客戶、管理員與送貨員，<br />讓每一次交付更有條理。</p>
+        <div class="route-graphic" aria-hidden="true">
+          <span>01<small>建立訂單</small></span>
+          <i></i>
+          <span>02<small>配送途中</small></span>
+          <i></i>
+          <span>03<small>完成送達</small></span>
+        </div>
+      </section>
+      <section id="register-panel" class="login-panel" aria-labelledby="register-heading">
+        <div class="login-card register-card">
+          <span class="eyebrow">CREATE ACCOUNT</span>
+          <h2 id="register-heading" tabindex="-1">註冊客戶帳戶</h2>
+          <p class="muted">建立帳戶，隨時掌握你的物流服務。</p>
+          <form id="register-form">
+            <div class="form-grid">
+              <div class="field full-width">
+                <label for="register-username">登入名稱</label>
+                <input
+                  id="register-username"
+                  name="username"
+                  autocomplete="username"
+                  maxlength="20"
+                  required
+                  aria-describedby="register-name-help register-error"
+                />
+                <small id="register-name-help" class="field-help"
+                  >最多 20 字，名稱不可重複；登入時不分大小寫。</small
+                >
+              </div>
+              <div class="field">
+                <label for="register-family-name">姓氏</label>
+                <input
+                  id="register-family-name"
+                  name="familyName"
+                  autocomplete="family-name"
+                  maxlength="50"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="register-given-name">名字</label>
+                <input
+                  id="register-given-name"
+                  name="givenName"
+                  autocomplete="given-name"
+                  maxlength="50"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="register-email">電郵地址</label>
+                <input
+                  id="register-email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  maxlength="100"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="register-phone">電話</label>
+                <input
+                  id="register-phone"
+                  name="phone"
+                  type="tel"
+                  autocomplete="tel"
+                  maxlength="18"
+                  required
+                />
+              </div>
+              <div class="field full-width">
+                <label for="register-location">通訊地址 <span class="optional">選填</span></label>
+                <input
+                  id="register-location"
+                  name="location"
+                  autocomplete="street-address"
+                  maxlength="240"
+                />
+              </div>
+              <div class="field">
+                <label for="register-password">密碼</label>
+                <input
+                  id="register-password"
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="12"
+                  maxlength="256"
+                  required
+                  aria-describedby="register-password-help"
+                />
+              </div>
+              <div class="field">
+                <label for="register-confirm">確認密碼</label>
+                <input
+                  id="register-confirm"
+                  name="confirmPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  minlength="12"
+                  maxlength="256"
+                  required
+                />
+              </div>
+            </div>
+            <small id="register-password-help" class="field-help">密碼須為 12 至 256 字元。</small>
+            <p id="register-error" class="error" role="alert" tabindex="-1"></p>
+            <button id="register-submit" class="primary full" type="submit">建立客戶帳戶</button>
+          </form>
+          <p class="account-help">已經有帳戶？<a href="/login">返回登入</a></p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

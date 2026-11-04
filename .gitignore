@@ -1,5 +1,10 @@
 node_modules/
 .env
+.env.*
+!.env.example
 *.pem
 *.crt
-.DS_Store   
+*.cer
+.DS_Store
+certs/*
+!certs/.gitkeep

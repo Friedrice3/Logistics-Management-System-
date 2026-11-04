@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS lms.users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique ON lms.users (lower(email));
+-- UName doubles as the user-chosen login name. Keep the existing varchar(20) type.
+CREATE UNIQUE INDEX IF NOT EXISTS users_uname_lower_unique ON lms.users (lower(uname));
 CREATE TABLE IF NOT EXISTS lms.passwords (
   uid bigint PRIMARY KEY REFERENCES lms.users(uid) ON DELETE CASCADE,
   password_hash text NOT NULL,

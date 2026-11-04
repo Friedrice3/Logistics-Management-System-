@@ -7,9 +7,22 @@ export async function hashPassword(password) {
   return `scrypt:${salt}:${hash.toString('hex')}`;
 }
 export async function verifyPassword(password, stored) {
-  const [method, salt, hex] = String(stored).split(':');
-  if (method !== 'scrypt' || !/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{128}$/.test(hex)) return false;
+  if (typeof password !== 'string' || typeof stored !== 'string') {
+    return false;
+  }
+
+  const parts = stored.split(':');
+  const [method, salt, hex] = parts;
+  if (
+    parts.length !== 3 ||
+    method !== 'scrypt' ||
+    !/^[a-f0-9]{32}$/.test(salt) ||
+    !/^[a-f0-9]{128}$/.test(hex)
+  ) {
+    return false;
+  }
+
   const hash = await scrypt(password, salt, 64);
   return timingSafeEqual(hash, Buffer.from(hex, 'hex'));
 }
-export const tokenHash = token => createHash('sha256').update(token).digest('hex');
+export const tokenHash = (token) => createHash('sha256').update(token).digest('hex');

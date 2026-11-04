@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#176b52" />
+    <title>個人資料 · Parcel</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/workspace.css" />
+    <script type="module" src="/js/profile.js"></script>
+  </head>
+  <body>
+    <noscript><p class="notice">請啟用 JavaScript 後重新整理，以使用物流管理系統。</p></noscript>
+    <div id="workspace" class="workspace">
+      <a class="skip" href="#content">跳至主要內容</a>
+      <aside id="sidebar" class="sidebar" aria-label="工作台導覽"></aside>
+      <main id="content">
+        <header class="topbar">
+          <span>工作台 <span class="slash" aria-hidden="true">/</span> 個人資料</span>
+        </header>
+        <div class="main-content">
+          <p id="session-notice" class="session-notice" role="status" hidden></p>
+          <div class="page-heading">
+            <span class="eyebrow">PERSONAL DETAILS</span>
+            <h1 id="page-title" tabindex="-1">個人資料</h1>
+            <p id="page-description" class="muted">管理你的名稱與聯絡資料。</p>
+          </div>
+          <section
+            id="profile"
+            class="account-panel settings-panel"
+            aria-labelledby="profile-heading"
+          >
+            <div class="section-heading">
+              <h2 id="profile-heading">基本資料</h2>
+              <p class="muted">更新你的聯絡資料。登入名稱更改後，請使用新名稱登入。</p>
+            </div>
+            <form id="profile-form">
+              <div class="form-grid">
+                <div class="field full-width">
+                  <label for="profile-username">登入名稱</label>
+                  <input
+                    id="profile-username"
+                    name="username"
+                    autocomplete="username"
+                    maxlength="20"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="profile-family-name">姓氏</label>
+                  <input
+                    id="profile-family-name"
+                    name="familyName"
+                    autocomplete="family-name"
+                    maxlength="50"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="profile-given-name">名字</label>
+                  <input
+                    id="profile-given-name"
+                    name="givenName"
+                    autocomplete="given-name"
+                    maxlength="50"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="profile-email">電郵地址</label>
+                  <input
+                    id="profile-email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    maxlength="100"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="profile-phone">電話</label>
+                  <input
+                    id="profile-phone"
+                    name="phone"
+                    type="tel"
+                    autocomplete="tel"
+                    maxlength="18"
+                    required
+                  />
+                </div>
+                <div class="field full-width">
+                  <label for="profile-location">通訊地址 <span class="optional">選填</span></label>
+                  <input
+                    id="profile-location"
+                    name="location"
+                    autocomplete="street-address"
+                    maxlength="240"
+                  />
+                </div>
+              </div>
+              <p id="profile-feedback" class="error" role="status" tabindex="-1"></p>
+              <button id="profile-submit" class="primary" type="submit">儲存個人資料</button>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+    <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>
+  </body>
+</html>

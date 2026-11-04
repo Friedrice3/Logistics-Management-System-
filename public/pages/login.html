@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#176b52" />
+    <title>登入 · Parcel</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/auth.css" />
+    <script type="module" src="/js/login.js"></script>
+  </head>
+  <body>
+    <noscript><p class="notice">請啟用 JavaScript 後重新整理，以使用物流管理系統。</p></noscript>
+    <main id="auth-page" class="login-layout">
+      <a class="skip" href="#login-form">跳至登入表單</a>
+      <section class="intro" aria-labelledby="intro-heading">
+        <div class="brand" aria-label="Parcel">
+          <span class="logo" aria-hidden="true">P</span>
+          <span>parcel<span class="brand-dot">.</span></span>
+        </div>
+        <span class="eyebrow">LOGISTICS MANAGEMENT</span>
+        <h1 id="intro-heading">每一件貨物，<br />都有清晰的下一步。</h1>
+        <p>連結客戶、管理員與送貨員，<br />讓每一次交付更有條理。</p>
+        <div class="route-graphic" aria-hidden="true">
+          <span>01<small>建立訂單</small></span>
+          <i></i>
+          <span>02<small>配送途中</small></span>
+          <i></i>
+          <span>03<small>完成送達</small></span>
+        </div>
+      </section>
+      <section id="login-panel" class="login-panel" aria-labelledby="login-heading">
+        <div class="login-card">
+          <span class="eyebrow">WELCOME BACK</span>
+          <h2 id="login-heading">登入你的工作台</h2>
+          <p class="muted">使用你的登入名稱及密碼登入。</p>
+          <form id="login-form">
+            <label for="account">登入名稱</label>
+            <input
+              id="account"
+              name="username"
+              type="text"
+              autocomplete="username"
+              required
+              maxlength="20"
+              placeholder="輸入登入名稱"
+              aria-describedby="login-error"
+            />
+            <label for="password">密碼</label>
+            <div class="password-field">
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+                maxlength="256"
+                placeholder="輸入密碼"
+                aria-describedby="login-error"
+              />
+              <button id="toggle-password" type="button" aria-pressed="false">顯示</button>
+            </div>
+            <p id="login-error" class="error" role="alert" tabindex="-1"></p>
+            <button id="login-submit" class="primary full" type="submit">
+              <span id="login-submit-label">登入工作台</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </form>
+          <p class="account-help">還沒有帳戶？<a href="/register">註冊客戶帳戶</a></p>
+          <p class="muted small-text">忘記密碼請聯絡管理員。</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

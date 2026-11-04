@@ -1,0 +1,45 @@
+import { createApp } from './application.js';
+import { createDatabasePool } from './db.js';
+
+let pool;
+
+try {
+  const port = Number(process.env.PORT || 3000);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+
+  pool = createDatabasePool();
+  const app = createApp({
+    database: pool,
+    secureCookies: process.env.COOKIE_SECURE === 'true',
+  });
+
+  const server = app.listen(port, '127.0.0.1', (error) => {
+    if (!error) {
+      console.log('LMS: http://localhost:' + port);
+    }
+  });
+
+  server.on('error', async (error) => {
+    console.error('Failed to start server:', error.code || error.name);
+    await pool.end();
+    process.exitCode = 1;
+  });
+
+  function shutdown() {
+    server.close(async () => {
+      await pool.end();
+    });
+  }
+
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+} catch (error) {
+  console.error('Failed to start:', error.message);
+  if (pool) {
+    await pool.end();
+  }
+  process.exitCode = 1;
+}
