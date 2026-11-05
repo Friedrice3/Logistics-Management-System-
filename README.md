@@ -1,5 +1,6 @@
 # Before read and use this repo
 ```
+26/11/5 2348：請先不要進行任何更改 數據庫尚未更新新版
 目前tech stack:     
 backend : node.js (javascript)      
 frontend : html + css
