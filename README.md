@@ -22,6 +22,9 @@ cp .env.example .env
 [建立 certs/ 並放入數據庫證書；填好 DATABASE_CA_PATH，內容找我 或進入supabase後自行下載]
 npm start
 ```
+數據庫 cert在supabase點進testserver後點左邊菜單database，再點setting，有一個SSL configuration ，下載證書放到certs文件夾裡  
+database_ca_path就填這個certs的路徑  
+url在project overview，testserver字樣下面有一個網址 旁邊有個copy，點copy之後再點gēt connect,再direct connect string，往下滾第一個connect string就是，記得替換密碼（密碼還是得找我）port也是填下面顯示那個    
 
 下面的部分由ai生成 只是for看效果用 我不排除會有大改動（包括網站流程）   
 
