@@ -1,7 +1,25 @@
 import { hashPassword, verifyPassword } from './auth.js';
 
+// A shared read shape keeps the HTTP response unchanged. Roles come from the
+// source table, not from a stored PermissionRole or a browser-supplied value.
+export const ACCOUNT_QUERY = `
+  SELECT uid, uname, fname, lname, email, phone, location, 1 AS role
+  FROM lms2.customers
+  UNION ALL
+  SELECT uid, sname AS uname, fname, lname, email, phone, location, 2 AS role
+  FROM lms2.staff
+  UNION ALL
+  SELECT uid, aname AS uname, fname, lname, email, phone, location, 3 AS role
+  FROM lms2.admins`;
+
 export const USER_COLUMNS =
-  'u.uid, u.uname, u.fname, u.lname, u.email, u.phone, u.location, u.permission_role';
+  'u.uid, u.uname, u.fname, u.lname, u.email, u.phone, u.location, u.role';
+
+const ACCOUNT_TABLES = {
+  1: { table: 'lms2.customers', nameColumn: 'uname' },
+  2: { table: 'lms2.staff', nameColumn: 'sname' },
+  3: { table: 'lms2.admins', nameColumn: 'aname' },
+};
 
 export function publicUser(row) {
   return {
@@ -12,8 +30,8 @@ export function publicUser(row) {
     email: row.email,
     phone: row.phone,
     location: row.location || '',
-    role: Number(row.permission_role),
-    roleName: { 1: 'Customer', 2: 'Driver', 3: 'Admin' }[row.permission_role],
+    role: Number(row.role),
+    roleName: { 1: 'Customer', 2: 'Driver', 3: 'Admin' }[row.role],
   };
 }
 
@@ -21,18 +39,18 @@ function validationError(message, status = 400) {
   return Object.assign(new Error(message), { status, publicMessage: message });
 }
 
-// These limits match the existing lms.users columns; no new personal-data fields.
+// These limits match all three lms2 account tables.
 export function readProfile(body = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw validationError('請填寫有效的個人資料。');
   }
   const fields = [
     ['username', '登入名稱', 20, true],
-    ['familyName', '姓氏', 50, true],
-    ['givenName', '名字', 50, true],
+    ['familyName', '姓氏', 10, true],
+    ['givenName', '名字', 20, true],
     ['email', '電郵', 100, true],
     ['phone', '電話', 18, true],
-    ['location', '通訊地址', 240, false],
+    ['location', '通訊地址', 100, false],
   ];
   const profile = {};
 
@@ -69,10 +87,10 @@ export async function createCustomer(database, profile, password) {
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `INSERT INTO lms.users AS u
-         (uname, fname, lname, email, phone, location, permission_role)
-       VALUES ($1, $2, $3, $4, $5, $6, 1)
-       RETURNING ${USER_COLUMNS}`,
+      `INSERT INTO lms2.customers
+         (uname, fname, lname, email, phone, location)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING uid, uname, fname, lname, email, phone, location, 1 AS role`,
       [
         profile.username,
         profile.familyName,
@@ -82,7 +100,8 @@ export async function createCustomer(database, profile, password) {
         profile.location || null,
       ],
     );
-    await client.query('INSERT INTO lms.passwords (uid, password_hash) VALUES ($1, $2)', [
+    // The database generates the prefixed UID; the deferred FK is checked at COMMIT.
+    await client.query('INSERT INTO lms2.passwords (uid, pwd) VALUES ($1, $2)', [
       result.rows[0].uid,
       passwordHash,
     ]);
@@ -96,12 +115,19 @@ export async function createCustomer(database, profile, password) {
   }
 }
 
-export async function updateProfile(database, uid, profile) {
+export async function updateProfile(database, user, profile) {
+  const account = ACCOUNT_TABLES[user.role];
+  if (!account) {
+    throw validationError('帳戶角色無效，請重新登入。', 401);
+  }
+
+  // Identifiers come only from this fixed mapping of the authenticated role.
   const result = await database.query(
-    `UPDATE lms.users AS u
-     SET uname = $1, fname = $2, lname = $3, email = $4, phone = $5, location = $6
-     WHERE uid = $7 AND active = true
-     RETURNING ${USER_COLUMNS}`,
+    `UPDATE ${account.table}
+     SET ${account.nameColumn} = $1, fname = $2, lname = $3, email = $4, phone = $5, location = $6
+     WHERE uid = $7
+     RETURNING uid, ${account.nameColumn} AS uname, fname, lname, email, phone, location,
+       ${Number(user.role)} AS role`,
     [
       profile.username,
       profile.familyName,
@@ -109,7 +135,7 @@ export async function updateProfile(database, uid, profile) {
       profile.email,
       profile.phone,
       profile.location || null,
-      uid,
+      user.uid,
     ],
   );
   if (!result.rowCount) {
@@ -131,23 +157,23 @@ export async function changePassword(database, uid, currentPassword, newPassword
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `SELECT p.password_hash FROM lms.passwords p
-       JOIN lms.users u ON u.uid = p.uid
-       WHERE p.uid = $1 AND u.active = true
-       FOR UPDATE OF p, u`,
+      `SELECT p.pwd FROM lms2.passwords p
+       JOIN (${ACCOUNT_QUERY}) u ON u.uid = p.uid
+       WHERE p.uid = $1
+       FOR UPDATE OF p`,
       [uid],
     );
-    const storedHash = result.rows[0]?.password_hash;
+    const storedHash = result.rows[0]?.pwd;
     if (!storedHash || !(await verifyPassword(currentPassword, storedHash))) {
       throw validationError('目前密碼不正確。');
     }
 
-    await client.query(
-      'UPDATE lms.passwords SET password_hash = $1, changed_at = now() WHERE uid = $2',
-      [await hashPassword(newPassword), uid],
-    );
+    await client.query('UPDATE lms2.passwords SET pwd = $1, version = now() WHERE uid = $2', [
+      await hashPassword(newPassword),
+      uid,
+    ]);
     // Changing a password invalidates all sessions, including this browser.
-    await client.query('DELETE FROM lms.sessions WHERE uid = $1', [uid]);
+    await client.query('DELETE FROM lms2.sessions WHERE uid = $1', [uid]);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

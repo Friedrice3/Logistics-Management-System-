@@ -11,16 +11,15 @@ function createTestDatabase() {
   const database = {
     users: [
       {
-        uid: '1',
+        uid: 'A1',
         uname: 'Test Admin',
         fname: 'Test',
         lname: 'Admin',
         phone: '12345678',
         location: '',
         email: 'admin@example.com',
-        permission_role: 3,
-        password_hash: passwordHash,
-        active: true,
+        role: 3,
+        pwd: passwordHash,
       },
     ],
     sessions: new Map(),
@@ -32,23 +31,23 @@ function createTestDatabase() {
         throw Object.assign(new Error('Private database details'), { code: 'ECONNRESET' });
       }
 
-      if (sql.includes('JOIN lms.passwords')) {
+      if (sql.includes('JOIN lms2.passwords')) {
         const rows = database.users.filter(
-          (user) => user.active && user.uname.toLowerCase() === parameters[0].toLowerCase(),
+          (user) => user.uname.toLowerCase() === parameters[0].toLowerCase(),
         );
         return { rows, rowCount: rows.length };
       }
 
-      if (sql.includes('FROM lms.sessions s')) {
+      if (sql.includes('FROM lms2.sessions s')) {
         const session = database.sessions.get(parameters[0]);
         const user =
           session && session.expiresAt > Date.now()
-            ? database.users.find((user) => user.uid === session.uid && user.active)
+            ? database.users.find((user) => user.uid === session.uid)
             : null;
         return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
       }
 
-      if (sql.startsWith('DELETE FROM lms.sessions')) {
+      if (sql.startsWith('DELETE FROM lms2.sessions')) {
         database.sessions.delete(parameters[0]);
         return { rowCount: 1, rows: [] };
       }
@@ -63,13 +62,13 @@ function createTestDatabase() {
           if (sql === 'BEGIN') {
             pendingSessions = new Map(database.sessions);
             database.transactions.push('BEGIN');
-          } else if (sql.startsWith('DELETE FROM lms.sessions')) {
+          } else if (sql.startsWith('DELETE FROM lms2.sessions')) {
             for (const [hash, session] of pendingSessions) {
               if (session.expiresAt <= Date.now() || hash === parameters[0]) {
                 pendingSessions.delete(hash);
               }
             }
-          } else if (sql.includes('INSERT INTO lms.sessions')) {
+          } else if (sql.includes('INSERT INTO lms2.sessions')) {
             if (database.failSessionInsert) {
               throw new Error('Session insert failed');
             }
@@ -140,7 +139,7 @@ test('login, restore and logout use a revocable HttpOnly session', async (t) => 
   const { baseUrl, post, database } = await startServer(t);
   const { user, cookie, setCookie } = await logIn(post);
   assert.deepEqual(user, {
-    id: '1',
+    id: 'A1',
     name: 'Test Admin',
     familyName: 'Test',
     givenName: 'Admin',
@@ -189,7 +188,7 @@ test('failed logins are limited, include Retry-After and recover after the windo
   await logIn(post);
 });
 
-test('wrong password, unknown account and inactive account cannot log in', async (t) => {
+test('wrong password and unknown account cannot log in', async (t) => {
   const { post, database } = await startServer(t);
   for (const credentials of [
     { username: 'Test Admin', password: 'wrong' },
@@ -199,15 +198,13 @@ test('wrong password, unknown account and inactive account cannot log in', async
     assert.equal(response.status, 401);
     assert.equal((await response.json()).error, '登入名稱或密碼不正確。');
   }
-  database.users[0].active = false;
-  const inactive = await post('/api/login', { username: 'Test Admin', password });
-  assert.equal(inactive.status, 401);
   assert.equal(database.sessions.size, 0);
 });
 
 test('normalises login name and takes the role from the database, not the request', async (t) => {
   const database = createTestDatabase();
-  database.users[0].permission_role = 1;
+  database.users[0].uid = 'C1';
+  database.users[0].role = 1;
   const { post } = await startServer(t, database);
   const response = await post('/api/login', {
     username: ' TEST ADMIN ',
@@ -243,7 +240,7 @@ test('session replacement rolls back if insertion fails', async (t) => {
 test('logging in rotates the current token and cleans up expired sessions', async (t) => {
   const { baseUrl, post, database } = await startServer(t);
   const original = await logIn(post);
-  database.sessions.set('expired', { uid: '1', expiresAt: 0 });
+  database.sessions.set('expired', { uid: 'A1', expiresAt: 0 });
   const replacement = await logIn(post, { Cookie: original.cookie });
   assert.notEqual(replacement.cookie, original.cookie);
   assert.equal(database.sessions.size, 1);
@@ -253,7 +250,7 @@ test('logging in rotates the current token and cleans up expired sessions', asyn
   );
 });
 
-test('expired sessions clear the stale cookie and disabled accounts lose access', async (t) => {
+test('expired sessions clear the stale cookie and deleted accounts lose access', async (t) => {
   const { baseUrl, post, database } = await startServer(t);
   const { cookie } = await logIn(post);
   for (const session of database.sessions.values()) {
@@ -263,7 +260,7 @@ test('expired sessions clear the stale cookie and disabled accounts lose access'
   assert.equal(response.status, 401);
   assert.match(response.headers.get('set-cookie'), /lms_session=;/);
   const activeSession = await logIn(post);
-  database.users[0].active = false;
+  database.users.length = 0;
   assert.equal(
     (
       await fetch(baseUrl + '/api/me', {

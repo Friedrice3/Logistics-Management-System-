@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword, tokenHash } from './auth.js';
 import {
+  ACCOUNT_QUERY,
   USER_COLUMNS,
   publicUser,
   readProfile,
@@ -66,7 +67,9 @@ function loginLimiter(now) {
 
     if (entry.count >= MAX_FAILED_LOGINS) {
       response.set('Retry-After', String(Math.ceil((entry.expiresAt - timestamp) / 1000)));
-      return response.status(429).json({ error: 'Too many failed login attempts. Please try again later.' });
+      return response
+        .status(429)
+        .json({ error: 'Too many failed login attempts. Please try again later.' });
     }
 
     // Reserve an attempt before awaiting the database to also limit concurrent requests.
@@ -86,11 +89,11 @@ async function replaceSession(database, uid, previousToken, newToken) {
 
   try {
     await client.query('BEGIN');
-    await client.query('DELETE FROM lms.sessions WHERE expires_at <= now() OR token_hash = $1', [
+    await client.query('DELETE FROM lms2.sessions WHERE expiretime <= now() OR tokenhash = $1', [
       previousToken ? tokenHash(previousToken) : null,
     ]);
     await client.query(
-      `INSERT INTO lms.sessions (token_hash, uid, expires_at)
+      `INSERT INTO lms2.sessions (tokenhash, uid, expiretime)
        VALUES ($1, $2, now() + interval '8 hours')`,
       [tokenHash(newToken), uid],
     );
@@ -159,20 +162,20 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
     }
 
     const result = await database.query(
-      `SELECT ${USER_COLUMNS}, p.password_hash
-       FROM lms.users u
-       JOIN lms.passwords p ON p.uid = u.uid
-       WHERE lower(u.uname) = lower($1) AND u.active = true`,
+      `SELECT ${USER_COLUMNS}, p.pwd
+       FROM (${ACCOUNT_QUERY}) u
+       JOIN lms2.passwords p ON p.uid = u.uid
+       WHERE lower(u.uname) = lower($1)`,
       [username.trim()],
     );
     const user = result.rows[0];
-    const valid = await verifyPassword(password, user?.password_hash || (await dummyHash));
+    const valid = await verifyPassword(password, user?.pwd || (await dummyHash));
 
     if (!user || !valid) {
       return response.status(401).json({ error: '登入名稱或密碼不正確。' });
     }
 
-    if (!ROLE_NAMES[user.permission_role]) {
+    if (!ROLE_NAMES[user.role]) {
       return response.status(403).json({ error: '帳戶角色無效，請聯絡管理員。' });
     }
 
@@ -201,9 +204,9 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
 
     const result = await database.query(
       `SELECT ${USER_COLUMNS}
-       FROM lms.sessions s
-       JOIN lms.users u ON u.uid = s.uid
-       WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active = true`,
+       FROM lms2.sessions s
+       JOIN (${ACCOUNT_QUERY}) u ON u.uid = s.uid
+       WHERE s.tokenhash = $1 AND s.expiretime > now()`,
       [tokenHash(token)],
     );
 
@@ -222,7 +225,7 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
 
   app.post('/api/me/profile', requireUser, async (request, response) => {
     const profile = readProfile(request.body);
-    const user = await updateProfile(database, request.user.uid, profile);
+    const user = await updateProfile(database, request.user, profile);
     response.json({ user });
   });
 
@@ -237,7 +240,7 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
     const token = getSessionToken(request);
 
     if (token) {
-      await database.query('DELETE FROM lms.sessions WHERE token_hash = $1', [tokenHash(token)]);
+      await database.query('DELETE FROM lms2.sessions WHERE tokenhash = $1', [tokenHash(token)]);
     }
 
     response.clearCookie(COOKIE_NAME, cookieOptions);
@@ -268,10 +271,15 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
     }
 
     if (error.code === '23505') {
-      const message =
-        error.constraint === 'users_uname_lower_unique'
-          ? '此登入名稱已被使用，請使用其他名稱。'
-          : '此電郵已被使用，請使用其他電郵。';
+      const loginConstraints = [
+        'account_login_name_unique',
+        'customers_uname_lower_unique',
+        'admins_aname_lower_unique',
+        'staff_sname_lower_unique',
+      ];
+      const message = loginConstraints.includes(error.constraint)
+        ? '此登入名稱已被使用，請使用其他名稱。'
+        : '此電郵已被使用，請使用其他電郵。';
       return response.status(409).json({ error: message });
     }
 
