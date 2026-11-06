@@ -10,10 +10,13 @@ export async function initializeDatabase({
 
   try {
     await client.query('BEGIN');
-    const schema = await readFile(new URL('../database/schema.sql', import.meta.url), 'utf8');
-    await client.query(schema);
+    const namespace = await client.query("SELECT to_regnamespace('lms2') IS NOT NULL AS present");
+    if (!namespace.rows[0].present) {
+      const schema = await readFile(new URL('../database/schema.sql', import.meta.url), 'utf8');
+      await client.query(schema);
+    }
 
-    const existing = await client.query('SELECT 1 FROM lms.users WHERE permission_role = 3');
+    const existing = await client.query('SELECT 1 FROM lms2.admins LIMIT 1');
 
     if (existing.rowCount > 0) {
       await client.query('COMMIT');
@@ -33,12 +36,12 @@ export async function initializeDatabase({
     }
 
     const result = await client.query(
-      `INSERT INTO lms.users (uname, fname, lname, email, phone, permission_role)
-       VALUES ('Admin', 'System', 'Admin', $1, '', 3)
+      `INSERT INTO lms2.admins (aname, fname, lname, email, phone)
+       VALUES ('Admin', 'System', 'Admin', $1, '')
        RETURNING uid`,
       [email],
     );
-    await client.query('INSERT INTO lms.passwords (uid, password_hash) VALUES ($1, $2)', [
+    await client.query('INSERT INTO lms2.passwords (uid, pwd) VALUES ($1, $2)', [
       result.rows[0].uid,
       await hashPassword(bootstrapPassword),
     ]);

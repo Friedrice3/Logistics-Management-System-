@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createDatabasePool } from '../src/db.js';
 
 test('configuration errors give actionable messages without printing secrets', () => {
-  assert.throws(() => createDatabasePool({}), /設定 DATABASE_URL/);
-  assert.throws(() => createDatabasePool({ DATABASE_URL: 'not-a-url' }), /格式不正確/);
+  assert.throws(() => createDatabasePool({}), /set DATABASE_URL/);
+  assert.throws(() => createDatabasePool({ DATABASE_URL: 'not-a-url' }), /wrong format/);
   assert.throws(() => createDatabasePool({ DATABASE_URL: 'https://localhost' }), /postgres/);
   assert.throws(
     () =>
@@ -12,7 +12,7 @@ test('configuration errors give actionable messages without printing secrets', (
         DATABASE_URL: 'postgresql://localhost/postgres',
         DATABASE_CA_PATH: '/nonexistent/logistics-test-ca.crt',
       }),
-    /無法讀取 DATABASE_CA_PATH/,
+    /Failed to read.*DATABASE_CA_PATH/,
   );
 });
 

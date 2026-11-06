@@ -88,7 +88,8 @@ let userRevision = 0;
 let workspaceReady = false;
 let onUserChanged = () => {};
 
-const USER_CACHE_KEY = 'parcel-workspace-view';
+// Discard account display data cached before the lms -> lms2 switch.
+const USER_CACHE_KEY = 'parcel-workspace-view-lms2';
 const VERIFY_INTERVAL = 60 * 1000;
 const MAX_VIEW_AGE = 5 * 60 * 1000;
 

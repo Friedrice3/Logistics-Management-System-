@@ -11,7 +11,9 @@ export function createDatabasePool(env = process.env) {
   try {
     uri = new URL(env.DATABASE_URL);
   } catch {
-    throw new Error('DATABASE_URL is in the wrong format. Please use the Supabase PostgreSQL connection string.');
+    throw new Error(
+      'DATABASE_URL is in the wrong format. Please use the Supabase PostgreSQL connection string.',
+    );
   }
 
   if (!['postgres:', 'postgresql:'].includes(uri.protocol)) {
@@ -29,7 +31,9 @@ export function createDatabasePool(env = process.env) {
     try {
       ssl.ca = readFileSync(env.DATABASE_CA_PATH, 'utf8');
     } catch {
-      throw new Error('Failed to read the certificate specified by DATABASE_CA_PATH. Please ensure the file is downloaded, the path is correct, and it is readable.');
+      throw new Error(
+        'Failed to read the certificate specified by DATABASE_CA_PATH. Please ensure the file is downloaded, the path is correct, and it is readable.',
+      );
     }
   }
 

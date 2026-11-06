@@ -26,127 +26,99 @@ npm start
 
 下面的部分由ai生成 只是for看效果用 我不排除會有大改動（包括網站流程）   
 
-# Logistics Management System — Supabase direct connection
+# Logistics Management System — lms2
 
-已實作登入名稱／密碼登入、客戶註冊、修改個人資料及密碼，以及資料庫 Session、重新整理保持登入及登出。訂單管理尚未開放，不會以示範訂單或假數量填充畫面。
+已適配 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料及修改密碼。訂單頁維持準備中，尚未接入訂單 API。
 
-### 帳戶功能
+## 帳戶與資料表
 
-- 登入名稱沿用 UName（uname，varchar(20)），不使用數字 UID 登入，且不分大小寫。
-- 首次初始化的管理員登入名稱是 Admin；密碼仍使用當時的 BOOTSTRAP_PASSWORD。既有帳戶的登入名稱以資料庫 uname 為準。
-- 電郵保留為聯絡資料，不作為登入憑證。
-- 登入頁 /login 的「註冊客戶帳戶」開啟 /register；後端固定建立角色 1，不接受前端指定角色。
-- 所有角色都可以修改自己的登入名稱、姓氏、名字、電郵、電話及通訊地址，不能修改 UID 或角色。
-- 姓氏沿用原稿 FName / fname，名字沿用 LName / lname；未新增個人資料欄位。
-- 修改密碼需要目前密碼；更新後所有裝置登出，再使用新密碼登入。新密碼須為 12–256 字元。
-- 上線前執行 npm run db:init，為 uname 加入唯一索引。若原有資料重複，需先協調名稱，不會自動改名。
+- Customer → `lms2.customers`，登入名稱欄位 `uname`，UID 前綴 `C`。
+- Driver → `lms2.staff`，登入名稱欄位 `sname`，UID 前綴 `S`。
+- Admin → `lms2.admins`，登入名稱欄位 `aname`，UID 前綴 `A`。
+- PostgreSQL 自動產生前綴和流水號；程式新增帳戶時不自行計算 UID。流水號可能因交易回滾而跳號。
+- 資料表已經不再存 PermissionRole。後端直接按查到的帳戶表識別角色，API 仍回傳 1 Customer、2 Driver、3 Admin，供現有頁面顯示。
+- 登入使用登入名稱及密碼，名稱不分大小寫；電郵和 UID 不作登入名稱。三種角色之間也不可使用重複的登入名稱或電郵。
+- 公開註冊只會新增 Customer。
+- 密碼存於 `lms2.passwords.pwd`，使用 scrypt 與隨機 salt；`version` 記錄改密碼時間。
+- 帳戶與密碼同一交易新增。帳戶的 UID 外鍵延後至 COMMIT 檢查，確保兩筆一同成功或一同回滾。
+- Session 使用 `lms2.sessions` 的 `tokenhash`、`uid`、`expiretime`。瀏覽器持有 HttpOnly / SameSite=Strict Cookie，資料庫只存 token 的 SHA-256 digest；token目前默認有效期 8 小時。
+- 修改密碼須先驗證目前密碼，完成後撤銷該帳戶所有 Session，再重新登入。新密碼須為 12 至 256 字元。（後續新增忘記密碼功能）
 
-## 1. 安裝（Node.js 22+）
+所有角色可修改自己的登入名稱、姓氏、名字、電郵、電話及通訊地址，不能修改 UID 或角色。FName / fname 沿用為姓氏、最多 10 字；LName / lname 沿用為名字、最多 20 字。登入名稱 20 字、電郵 100 字、電話 18 字、通訊地址 100 字。
+
+其餘資料表為 `addresses`、`packages`、`orders`。Phase 1 每張訂單對應一個包裹，尺寸以 mm 儲存。這次只適配帳戶功能。
+
+舊 `lms` schema 保留，但網站和初始化腳本改用 `lms2`；切換前的 Cookie 和畫面快取不會被當作新版登入。
+
+## 本機啟動
+
+需要 Node.js 22+。首次下載專案：
 
 ```sh
 npm install
 cp .env.example .env
 ```
 
-## 2. 填入本機 .env
+在 `.env` 填寫 `DATABASE_URL`、`DATABASE_CA_PATH` 和網頁使用的 `PORT`。資料庫的連線埠位於 DATABASE_URL 中；PORT 是 Node.js 網頁服務的連線埠，例如 3001。
 
-Supabase 項目 → Connect → Direct connection → 複製 URI，填入 DATABASE_URL。使用建立項目時的 Database password，並非 Supabase 網站密碼或 API key。
-
-```env
-DATABASE_URL=postgresql://postgres:YOUR_ENCODED_PASSWORD@db.YOUR_PROJECT_REF.supabase.co:5432/postgres
-BOOTSTRAP_EMAIL=your-email@example.com
-BOOTSTRAP_PASSWORD=choose-your-own-password-at-least-12-chars
-```
-
-密碼包含 @、#、%、:、/ 等符號時，先 URL encode 密碼部分，不是整條 URI。不要把連線字串或密碼貼進前端、GitHub 或聊天。
-
-Direct connection 通常需要 IPv6。若 ENETUNREACH，確認本機網絡支援 IPv6；否則可用 Connect 的 Session pooler URI，仍由 Node.js PostgreSQL driver 連接，但不是 Direct connection endpoint。
-
-TLS 憑證鏈錯誤時，在 Supabase database SSL 設定下載 CA 憑證，設定 DATABASE_CA_PATH=/absolute/path/to/certificate.crt。程式保持 TLS 憑證驗證。
-
-## 3. 初始化資料庫
+資料庫連線資料與憑證請向專案負責人取得，勿加入 Git。TLS 憑證驗證保持開啟。這是自建登入，沒有使用 Supabase Auth，帳戶不在 Authentication Users 頁。
 
 ```sh
 npm run db:init
-```
-
-自動執行 database/schema.sql，建立 lms.users / passwords / addresses / sessions，以及第一個 Admin（角色 3）。已有 Admin 不會覆寫原帳戶；再次初始化時不需要 BOOTSTRAP_EMAIL / BOOTSTRAP_PASSWORD，成功後可將它們從 .env 移除。
-
-這是自建登入，沒有使用 Supabase Auth。帳戶不在 Authentication Users 頁；Table Editor 選 lms schema，或 SQL Editor 查：
-
-```sql
-select uid, uname, email, permission_role from lms.users;
-```
-
-## 4. 啟動
-
-```sh
-npm test
 npm start
 ```
 
-開啟 http://localhost:3000/login，使用登入名稱及密碼登入。不要直接開啟 HTML，也不要用 Live Server。
+開啟終端顯示的網址，例如 `http://localhost:3001/login`。不要直接打開 HTML 或使用 Live Server。
 
-驗收：正確密碼可登入；錯誤密碼拒絕；重新整理仍登入；登出後重新整理不再登入；服務無法連線時顯示錯誤。
+`db:init` 在 `lms2` 不存在時執行 `database/schema.sql` 建立八張表；schema 已存在時直接使用現有表。已有 Admin 時不改帳戶及密碼；首次建立 Admin 才需要設定 `BOOTSTRAP_EMAIL` 及 `BOOTSTRAP_PASSWORD`。預設新管理員登入名稱是 Admin。
 
-## 程式風格
+本機由舊版複製過來的管理員沿用原有登入名稱和密碼，UID 由新資料庫自動產生。其他舊帳戶不會自動搬入。初始化不會重設或清除舊 schema。
 
-使用兩格縮排、單引號 JavaScript，並將畫面、API、啟動及初始化邏輯分開。修改後執行：
+可以在 SQL Editor 或 PostgreSQL CLI 查管理員；勿查出或分享 `pwd`：
 
-```sh
-npm run format
-npm run format:check
-npm test
+```sql
+SELECT uid, aname, email FROM lms2.admins;
 ```
 
-測試涵蓋 HTTP 登入／登出、Cookie、Session 撤銷及交易失敗、登入限流、初始化重跑等情境。HTTP 測試使用記憶體測試替身，不會連線或修改 Supabase。
-
-## 草稿調整
-
-| 原稿 | PostgreSQL |
-| --- | --- |
-| User | lms.users，避開關鍵字 |
-| NUMBER(19) | bigint identity / 外鍵 |
-| NUMBER(1) | smallint + CHECK |
-| VARCHAR2 | varchar |
-| RAW(16) | uuid |
-| PWD VARCHAR2(64) | password_hash text，scrypt + 隨機 salt |
-| VERSION DATE | changed_at timestamptz |
-| ADREEN | address_en |
-
-角色：1 Customer、2 Driver、3 Admin。FName / LName 保留為 fname / lname，欄位長度增至 50；新功能開始前應確認你們對 first/last name 的定義。Address 建表但目前沒有 UI。
-
-## 結構
+## 程式結構與修改入口
 
 ```text
 public/
   pages/       login.html、register.html、orders.html、profile.html、password.html
   js/          各頁同名 JS
-    shared/    api.js（請求）、workspace.js（登入檢查、側欄、登出）
+    shared/    api.js（請求）、workspace.js（Session、側欄、登出）
   css/         base.css、auth.css、workspace.css
-src/           server.js、application.js、auth.js、users.js、db.js
-database/      schema.sql
+src/
+  server.js       啟動 HTTP 與資料庫連線
+  application.js  API、Session 驗證及錯誤回應
+  users.js        三種帳戶的查詢、註冊、個人資料與密碼
+  auth.js         密碼雜湊與 token digest
+  db.js           PostgreSQL Pool 與 TLS 設定
+database/      schema.sql（lms2 定義，由初始化腳本包在交易內執行）
 scripts/       setup.js、initialize.js
-tests/         現有的 *.test.js
-certs/         本機 Supabase CA；不提交憑證
+tests/         不連 Supabase 的基本自動檢查
+certs/         本機憑證，不提交
 ```
 
-每個 HTML 只包含自己的頁面內容。側欄由 public/js/shared/workspace.js 共用；API 請求集中於 public/js/shared/api.js。
+前端請求集中於 `public/js/shared/api.js`；頁面沿用 `/login`、`/register`、`/orders`、`/profile`、`/password`。每個頁面只放自己的內容，沒有更換前端框架。
 
-切頁會直接顯示畫面，不再顯示整頁登入檢查。登入回應中的用戶顯示資料暫存在本分頁的 sessionStorage；一分鐘內切頁重用，超過一分鐘則背景確認 /api/me，超過五分鐘未確認則重新載入帳戶欄位。快取不含密碼或 Session token，不能用來取得後端權限；所有需要登入的 API 仍由 Node.js 驗證 Cookie 與資料庫 Session。登出、修改密碼或登入過期時清掉快取。
+切頁沿用分頁內的用戶顯示快取以避免登入檢查畫面閃動；快取不含密碼或 Session token。每個受保護的 API 都會在後端驗證 Cookie、Session 到期時間和帳戶是否仍存在。
 
-網址：/login、/register、/orders、/profile、/password。舊的 /#register、/#orders、/#profile、/#security 連結會轉到對應頁面。
+- `POST /api/login`：登入名稱及密碼。
+- `POST /api/register`：註冊客戶。
+- `GET /api/me`：目前帳戶。
+- `POST /api/me/profile`：修改自己的個人資料。
+- `POST /api/me/password`：修改自己的密碼，撤銷所有 Session。
+- `POST /api/logout`：撤銷目前 Session。
 
-npm start、npm run db:init、npm test 和格式化指令保持不變。.env 留在根目錄，DATABASE_CA_PATH 使用 certs/ 下的路徑。
+SQL 參數使用參數化查詢；個人資料更新的目標表由後端固定角色對照選擇，不接受瀏覽器指定資料表或身份。`lms2` 不向 anon / authenticated 開放資料表存取。
 
-- POST /api/login：username/password；POST /api/register：建立客戶。
-- GET /api/me：登入帳戶；POST /api/me/profile：修改自己的資料。
-- POST /api/me/password：修改自己的密碼；POST /api/logout：撤銷 Session。
+基本檢查：
 
-Session token 放在 HttpOnly / SameSite=Strict cookie；資料庫只存 token digest，8 小時到期。SQL 使用參數化查詢。初始化及登入時替換 Session 均以 transaction 執行；登入成功時一併清理過期 Session。登入限流只累計輸入／認證失敗，不累計成功登入及資料庫故障。
+```sh
+npm test
+npm run format:check
+```
 
-私有 lms schema 不透過 Data API 暴露。此階段用 Connect 提供的 postgres 角色供本機開發；部署前改為最小權限 DB role。應用程式的 Admin 與 postgres 資料庫角色是不同概念。
-
-目前只綁定 127.0.0.1。本機 HTTP 使用 COOKIE_SECURE=false，正式 HTTPS 部署需設 true。單程序 IP 登入限流並非多節點方案。尚未提供忘記密碼、管理員建立帳戶、角色管理及訂單 API。
-
-官方說明：https://supabase.com/docs/guides/database/connecting-to-postgres
+目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。    
+服務尚未提供忘記密碼、管理員建立用戶、角色管理和訂單 API。
