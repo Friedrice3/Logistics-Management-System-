@@ -8,6 +8,8 @@ import {
   publicUser,
   readProfile,
   createCustomer,
+  createDriver,
+  listDrivers,
   updateProfile,
   changePassword,
 } from './users.js';
@@ -25,6 +27,7 @@ const PAGE_FILES = {
   '/orders': 'orders.html',
   '/profile': 'profile.html',
   '/password': 'password.html',
+  '/drivers': 'drivers.html',
 };
 
 // Unknown accounts still perform password hashing to avoid a fast-path response.
@@ -223,6 +226,30 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
     response.json({ user: publicUser(request.user) });
   });
 
+  function requireAdmin(request, response, next) {
+    // Always check the current database-backed session, never a submitted role.
+    if (request.user.role !== 3) {
+      return response.status(403).json({ error: '只有管理員可以管理送貨員名單。' });
+    }
+    next();
+  }
+
+  app.get('/api/admin/drivers', requireUser, requireAdmin, async (request, response) => {
+    response.json({ drivers: await listDrivers(database) });
+  });
+
+  app.post('/api/admin/drivers', requireUser, requireAdmin, async (request, response) => {
+    const profile = readProfile(request.body);
+    const user = await createDriver(
+      database,
+      profile,
+      request.body.password,
+      request.body.deliveryWay,
+      request.body.birthDate,
+    );
+    response.status(201).json({ user });
+  });
+
   app.post('/api/me/profile', requireUser, async (request, response) => {
     const profile = readProfile(request.body);
     const user = await updateProfile(database, request.user, profile);
@@ -248,6 +275,8 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
   });
 
   // Only frontend folders are public; server code, .env and certs stay private.
+  app.get('/drivers/new', (request, response) => response.redirect('/drivers'));
+
   app.use('/css', express.static(publicRoot + '/css', { index: false, dotfiles: 'deny' }));
   app.use('/js', express.static(publicRoot + '/js', { index: false, dotfiles: 'deny' }));
 

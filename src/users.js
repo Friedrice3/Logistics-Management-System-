@@ -21,6 +21,8 @@ const ACCOUNT_TABLES = {
   3: { table: 'lms2.admins', nameColumn: 'aname' },
 };
 
+const DRIVER_ORDER_LIMIT = 10;
+
 export function publicUser(row) {
   return {
     id: row.uid,
@@ -79,18 +81,20 @@ export function validateNewPassword(password) {
   }
 }
 
-export async function createCustomer(database, profile, password) {
+async function createAccount(database, profile, password, role, deliveryWay, birthDate) {
   validateNewPassword(password);
+  const account = ACCOUNT_TABLES[role];
+  const isDriver = role === 2;
   const passwordHash = await hashPassword(password);
   const client = await database.connect();
 
   try {
     await client.query('BEGIN');
     const result = await client.query(
-      `INSERT INTO lms2.customers
-         (uname, fname, lname, email, phone, location)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING uid, uname, fname, lname, email, phone, location, 1 AS role`,
+      `INSERT INTO ${account.table}
+         (${account.nameColumn}, fname, lname, email, phone, location${isDriver ? ', deliveryway, bod' : ''})
+       VALUES ($1, $2, $3, $4, $5, $6${isDriver ? ', $7, $8' : ''})
+       RETURNING uid, ${account.nameColumn} AS uname, fname, lname, email, phone, location`,
       [
         profile.username,
         profile.familyName,
@@ -98,6 +102,7 @@ export async function createCustomer(database, profile, password) {
         profile.email,
         profile.phone,
         profile.location || null,
+        ...(isDriver ? [deliveryWay, birthDate] : []),
       ],
     );
     // The database generates the prefixed UID; the deferred FK is checked at COMMIT.
@@ -106,13 +111,66 @@ export async function createCustomer(database, profile, password) {
       passwordHash,
     ]);
     await client.query('COMMIT');
-    return publicUser(result.rows[0]);
+    return publicUser({ ...result.rows[0], role });
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+}
+
+export function createCustomer(database, profile, password) {
+  return createAccount(database, profile, password, 1);
+}
+
+export async function createDriver(database, profile, password, deliveryWay = 1, birthDate = '') {
+  const way =
+    typeof deliveryWay === 'string' && /^[123]$/.test(deliveryWay)
+      ? Number(deliveryWay)
+      : deliveryWay;
+  if (![1, 2, 3].includes(way)) {
+    throw validationError('請選擇有效的派件方式。');
+  }
+  let birthday = null;
+  if (birthDate !== '' && birthDate !== null) {
+    const parsed =
+      typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate)
+        ? new Date(birthDate + 'T00:00:00Z')
+        : null;
+    if (
+      !parsed ||
+      !Number.isFinite(parsed.getTime()) ||
+      parsed.getUTCFullYear() < 1 ||
+      parsed.toISOString().slice(0, 10) !== birthDate
+    ) {
+      throw validationError('請輸入有效的生日。');
+    }
+    birthday = birthDate;
+  }
+  const user = await createAccount(database, profile, password, 2, way, birthday);
+  return { ...user, deliveryWay: way };
+}
+
+export async function listDrivers(database) {
+  const result = await database.query(
+    `SELECT s.uid, s.sname AS uname, s.fname, s.lname, s.email, s.phone,
+       s.location, s.deliveryway, to_char(s.bod, 'YYYY-MM-DD') AS birth_date,
+       s.acccredate, count(o.oid)::integer AS active_order_count
+     FROM lms2.staff s
+     LEFT JOIN lms2.orders o ON o.duid = s.uid AND o.status IN (2, 3)
+     GROUP BY s.uid
+     ORDER BY s.acccredate DESC, s.uid DESC`,
+  );
+  return result.rows.map((row) => ({
+    ...publicUser({ ...row, role: 2 }),
+    deliveryWay: Number(row.deliveryway),
+    birthDate: row.birth_date,
+    createdAt: row.acccredate,
+    activeOrderCount: Number(row.active_order_count),
+    orderLimit: DRIVER_ORDER_LIMIT,
+    isAvailable: Number(row.active_order_count) < DRIVER_ORDER_LIMIT,
+  }));
 }
 
 export async function updateProfile(database, user, profile) {

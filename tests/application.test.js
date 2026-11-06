@@ -217,6 +217,52 @@ test('normalises login name and takes the role from the database, not the reques
   assert.equal(user.roleName, 'Customer');
 });
 
+test('viewing or creating drivers requires a signed-in Admin regardless of the submitted role', async (t) => {
+  for (const role of [1, 2]) {
+    const database = createTestDatabase();
+    database.users[0].uid = role === 1 ? 'C1' : 'S1';
+    database.users[0].role = role;
+    const { baseUrl, post } = await startServer(t, database);
+    assert.equal((await post('/api/admin/drivers', { role: 3 })).status, 401);
+    assert.equal((await fetch(baseUrl + '/api/admin/drivers')).status, 401);
+    const { cookie } = await logIn(post);
+    const before = database.transactions.length;
+    const denied = await post('/api/admin/drivers', { role: 3 }, { Cookie: cookie });
+    assert.equal(denied.status, 403);
+    assert.equal(
+      (
+        await fetch(baseUrl + '/api/admin/drivers', {
+          headers: { Cookie: cookie },
+        })
+      ).status,
+      403,
+    );
+    assert.equal(database.transactions.length, before);
+  }
+});
+
+test('Admin driver creation rejects an unsupported delivery method before writing', async (t) => {
+  const { post, database } = await startServer(t);
+  const { cookie } = await logIn(post);
+  const before = database.transactions.length;
+  const response = await post(
+    '/api/admin/drivers',
+    {
+      username: 'NewDriver',
+      familyName: 'Test',
+      givenName: 'Driver',
+      email: 'driver@example.invalid',
+      phone: '00000000',
+      password,
+      deliveryWay: 4,
+    },
+    { Cookie: cookie },
+  );
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /派件方式/);
+  assert.equal(database.transactions.length, before);
+});
+
 test('session replacement rolls back if insertion fails', async (t) => {
   const { baseUrl, post, database } = await startServer(t);
   const original = await logIn(post);

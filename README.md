@@ -28,7 +28,7 @@ npm start
 
 # Logistics Management System — lms2
 
-已適配 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料及修改密碼。訂單頁維持準備中，尚未接入訂單 API。
+已適配 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料、修改密碼及管理員新增送貨員帳戶。訂單頁維持準備中，尚未接入訂單 API。
 
 ## 帳戶與資料表
 
@@ -49,6 +49,18 @@ npm start
 其餘資料表為 `addresses`、`packages`、`orders`。Phase 1 每張訂單對應一個包裹，尺寸以 mm 儲存。這次只適配帳戶功能。
 
 舊 `lms` schema 保留，但網站和初始化腳本改用 `lms2`；切換前的 Cookie 和畫面快取不會被當作新版登入。
+
+## 管理員送貨員名單
+
+管理員登入後，從工作台開啟「送貨員名單」（`/drivers`）。名單顯示 UID、姓名與登入名稱、派件方式、目前接單數及可用狀態；可按「詳細資料」，以只讀表單查看完整聯絡資料、通訊地址、生日及帳戶建立日期。
+
+按「新增送貨員」會在名單內開啟表單彈窗。填寫帳戶資料、選填生日及初始密碼；派件方式按《草稿-9》定義：1 步兵（預設）、2 電單車、3 私家車。初始密碼須為 12 至 256 字元，需再次確認。
+
+建立成功會關閉彈窗、清空密碼並重新載入名單。管理員保留自己的登入，新送貨員可使用設定的登入名稱及初始密碼登入。
+
+目前接單數由訂單即時計算：DUID 對應該送貨員，且 Status 為 2 assigned 或 3 out for delivery。少於 10 單為「可用」，10 單或以上為「已滿額」。1 create 與 4 delivered 不計入；此處顯示查詢當下的容量，指派訂單 API 尚未實作。
+
+`GET /api/admin/drivers` 與 `POST /api/admin/drivers` 均逐次驗證 Session 及 Admin 身分；Customer、Driver 和未登入請求不可讀取名單或建立帳戶。後端固定建立 Staff／Driver，不接受前端指定 UID 或角色。UID 由資料庫產生 S 前綴，Staff 與 Password 同一交易建立，密碼使用 scrypt 雜湊；沿用跨角色名稱及電郵唯一性限制。
 
 ## 本機啟動
 
@@ -84,7 +96,7 @@ SELECT uid, aname, email FROM lms2.admins;
 
 ```text
 public/
-  pages/       login.html、register.html、orders.html、profile.html、password.html
+  pages/       login.html、register.html、orders.html、profile.html、password.html、drivers.html
   js/          各頁同名 JS
     shared/    api.js（請求）、workspace.js（Session、側欄、登出）
   css/         base.css、auth.css、workspace.css
@@ -106,6 +118,8 @@ certs/         本機憑證，不提交
 
 - `POST /api/login`：登入名稱及密碼。
 - `POST /api/register`：註冊客戶。
+- `GET /api/admin/drivers`：管理員讀取送貨員名單及目前接單數。
+- `POST /api/admin/drivers`：管理員建立送貨員帳戶。
 - `GET /api/me`：目前帳戶。
 - `POST /api/me/profile`：修改自己的個人資料。
 - `POST /api/me/password`：修改自己的密碼，撤銷所有 Session。
@@ -121,4 +135,4 @@ npm run format:check
 ```
 
 目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。    
-服務尚未提供忘記密碼、管理員建立用戶、角色管理和訂單 API。
+服務尚未提供忘記密碼、管理員建立其他類型帳戶、角色管理和訂單 API。
