@@ -1,6 +1,6 @@
 # 更新紀錄
 
-## 2026-11-06｜未發佈｜適配 lms2 資料庫
+## 2026-11-06｜已發佈｜適配 lms2 資料庫
 
 - 登入及 Session 查詢改用 lms2；從 Customer、Staff、Admin 帳戶表識別角色。
 - 客戶註冊改寫入 customers 與 passwords，UID 由資料庫產生 C 前綴及流水號。
