@@ -2,6 +2,7 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword, tokenHash } from './auth.js';
+import { createOrderRouter } from './order-routes.js';
 import {
   ACCOUNT_QUERY,
   USER_COLUMNS,
@@ -225,6 +226,8 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
   app.get('/api/me', requireUser, (request, response) => {
     response.json({ user: publicUser(request.user) });
   });
+
+  app.use('/api/orders', createOrderRouter({ database, requireUser }));
 
   function requireAdmin(request, response, next) {
     // Always check the current database-backed session, never a submitted role.

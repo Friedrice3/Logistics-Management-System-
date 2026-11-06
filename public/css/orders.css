@@ -1,0 +1,224 @@
+.order-actions,
+.order-pagination,
+.customer-lookup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.order-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.order-search label {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.order-search .field {
+  min-width: 140px;
+}
+.order-search .search-value {
+  flex: 1;
+}
+.order-loading {
+  padding: 16px 24px;
+  margin: 0;
+  color: var(--muted);
+}
+.orders-feedback:empty,
+.order-dialog .error:empty {
+  display: none;
+}
+.order-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.orders-table {
+  width: 100%;
+  min-width: 750px;
+  border-collapse: collapse;
+}
+.orders-table th,
+.orders-table td {
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.orders-table th {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--background);
+  white-space: nowrap;
+}
+.orders-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.order-address-cell {
+  min-width: 170px;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+}
+.order-id {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.order-subtext {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.order-actions button {
+  white-space: nowrap;
+}
+.order-status {
+  display: inline-block;
+  white-space: nowrap;
+}
+.order-status-2 {
+  color: #76551b;
+  background: #fff4db;
+}
+.order-status-3 {
+  color: #255b7a;
+  background: #eaf3fb;
+}
+.order-status-4 {
+  color: var(--green);
+  background: var(--soft-green);
+}
+.order-pagination {
+  justify-content: space-between;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+}
+.order-pagination p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (max-width: 1050px) {
+  .orders-table {
+    min-width: 0;
+  }
+  .orders-table,
+  .orders-table tbody {
+    display: block;
+  }
+  .orders-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .orders-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  .orders-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .orders-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .orders-table td::before {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    content: attr(data-label);
+  }
+  .orders-table .order-address-cell,
+  .orders-table td:last-child {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  .orders-table td:last-child:empty {
+    display: none;
+  }
+}
+.order-dialog {
+  width: min(760px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 48px #0002;
+}
+.order-dialog::backdrop {
+  background: #182d2a80;
+}
+.compact-dialog {
+  width: min(540px, calc(100% - 32px));
+}
+.order-dialog fieldset {
+  min-width: 0;
+  padding: 0 0 24px;
+  margin: 0 0 24px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.order-dialog legend {
+  padding: 0;
+  margin-bottom: 16px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.order-dialog textarea {
+  resize: vertical;
+}
+.order-dialog [readonly] {
+  background: var(--background);
+}
+.customer-lookup {
+  flex-wrap: nowrap;
+}
+.customer-lookup input {
+  min-width: 0;
+}
+.customer-lookup button {
+  flex-shrink: 0;
+}
+#order-address-fields > .form-grid {
+  margin-top: 20px;
+}
+@media (max-width: 480px) {
+  .panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .panel-heading .order-actions {
+    width: 100%;
+  }
+  .panel-heading .order-actions button {
+    flex: 1;
+  }
+  .order-search {
+    padding: 20px 16px;
+  }
+  .order-search .field {
+    width: 100%;
+  }
+  .order-pagination {
+    padding: 16px;
+  }
+}

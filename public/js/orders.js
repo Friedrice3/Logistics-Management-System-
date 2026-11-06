@@ -1,7 +1,205 @@
-import { initWorkspace, roleDetails } from './shared/workspace.js';
+import { request } from './shared/api.js';
+import { initWorkspace, redirectToLogin, roleDetails, showFeedback } from './shared/workspace.js';
+import { initOrderForms } from './orders/forms.js';
+import { renderOrders, showOrderDetails } from './orders/view.js';
 
-const user = await initWorkspace('orders');
-if (user) {
-  document.getElementById('page-description').textContent = roleDetails[user.role].description;
-  document.getElementById('orders-description').textContent = roleDetails[user.role].orders;
+const get = (id) => document.getElementById(id);
+const feedback = get('order-feedback');
+const field = get('order-search-field');
+const queryInput = get('order-search-query');
+const statusInput = get('order-search-status');
+let currentUser;
+let revision = 0;
+let loading = false;
+let search = { field: 'orderId', q: '' };
+let page = 1;
+let lastPage = 1;
+let ordersById = new Map();
+
+function onError(error, element = feedback) {
+  if (error.status === 401) redirectToLogin({ message: error.message });
+  else showFeedback(element, error.message);
 }
+
+async function loadOrders() {
+  if (!currentUser) return;
+  const requestRevision = ++revision;
+  loading = true;
+  get('orders-refresh').disabled = true;
+  get('orders-refresh').textContent = '整理中…';
+  get('orders-loading').hidden = false;
+  get('orders').setAttribute('aria-busy', 'true');
+  get('orders-previous').disabled = true;
+  get('orders-next').disabled = true;
+  try {
+    const parameters = new URLSearchParams({ ...search, page: String(page) });
+    const data = await request('/api/orders?' + parameters);
+    if (requestRevision !== revision) return;
+    ordersById = new Map(data.orders.map((order) => [order.id, order]));
+    renderOrders(data.orders, currentUser.role);
+    page = data.page;
+    lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
+    get('orders-table-wrap').hidden = data.orders.length === 0;
+    get('orders-empty').hidden = data.orders.length !== 0;
+    get('orders-empty-description').textContent = search.q
+      ? '請修改搜尋條件或清除搜尋。'
+      : currentUser.role === 3
+        ? '按「新增訂單」建立第一張訂單。'
+        : currentUser.role === 2
+          ? '獲指派的訂單會顯示在這裡。'
+          : '屬於你的訂單會顯示在這裡。';
+    get('order-count').textContent = `共 ${data.total} 張訂單`;
+    get('order-page').textContent = `${page} / ${lastPage}`;
+    get('order-pagination').hidden = false;
+  } catch (error) {
+    if (requestRevision === revision) onError(error);
+  } finally {
+    if (requestRevision === revision) {
+      loading = false;
+      get('orders-refresh').disabled = false;
+      get('orders-refresh').textContent = '重新整理';
+      get('orders-loading').hidden = true;
+      get('orders').setAttribute('aria-busy', 'false');
+      get('orders-previous').disabled = page <= 1;
+      get('orders-next').disabled = page >= lastPage;
+    }
+  }
+}
+
+const forms = initOrderForms({
+  onError,
+  async onSaved(message) {
+    // New orders remain visible even if a previous search would exclude them.
+    clearSearch();
+    showFeedback(feedback, message, true);
+    await loadOrders();
+  },
+});
+
+function updateSearchInput() {
+  const status = field.value === 'status';
+  queryInput.hidden = status;
+  queryInput.disabled = status;
+  statusInput.hidden = !status;
+  statusInput.disabled = !status;
+  get('order-search-label').htmlFor = status ? statusInput.id : queryInput.id;
+  get('order-search-label').textContent = {
+    orderId: '訂單號',
+    customerId: '客戶 UID',
+    driverId: '送貨員 UID',
+    status: '訂單狀態',
+  }[field.value];
+  queryInput.inputMode = field.value === 'orderId' ? 'numeric' : 'text';
+  queryInput.placeholder =
+    { orderId: '輸入完整訂單號', customerId: '例如 C1', driverId: '例如 S1' }[field.value] || '';
+}
+function clearSearch() {
+  get('order-search-form').reset();
+  field.value = 'orderId';
+  updateSearchInput();
+  search = { field: 'orderId', q: '' };
+  page = 1;
+}
+field.addEventListener('change', updateSearchInput);
+get('order-search-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  search = {
+    field: field.value,
+    q: field.value === 'status' ? statusInput.value : queryInput.value.trim(),
+  };
+  page = 1;
+  showFeedback(feedback, '');
+  loadOrders();
+});
+get('order-search-clear').addEventListener('click', () => {
+  clearSearch();
+  showFeedback(feedback, '');
+  loadOrders();
+});
+get('orders-refresh').addEventListener('click', () => {
+  showFeedback(feedback, '');
+  loadOrders();
+});
+get('orders-previous').addEventListener('click', () => {
+  if (!loading && page > 1) {
+    page--;
+    loadOrders();
+  }
+});
+get('orders-next').addEventListener('click', () => {
+  if (!loading && page < lastPage) {
+    page++;
+    loadOrders();
+  }
+});
+
+get('order-table-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-action]');
+  if (!button || button.disabled) return;
+  const order = ordersById.get(button.dataset.orderId);
+  if (!order) return;
+  const action = button.dataset.action;
+  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order);
+  if (action === 'assign' && currentUser.role === 3) return forms.showAssign(order);
+  if (currentUser.role !== 2 || !['start', 'deliver'].includes(action)) return;
+  button.disabled = true;
+  const label = button.textContent;
+  button.textContent = '更新中…';
+  showFeedback(feedback, '');
+  try {
+    await request(`/api/orders/${order.id}/${action}`, { method: 'POST', body: {} });
+    showFeedback(
+      feedback,
+      `訂單 ${order.id} ${action === 'start' ? '已開始配送' : '已確認送達'}。`,
+      true,
+    );
+    await loadOrders();
+  } catch (error) {
+    onError(error);
+    if (error.status === 409 || error.status === 404) await loadOrders();
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+});
+
+// Refresh data when returning to this tab without replacing the workspace shell.
+window.addEventListener('focus', () => {
+  if (currentUser && !loading && !document.querySelector('dialog[open]')) loadOrders();
+});
+
+await initWorkspace('orders', {
+  onUserChanged(user) {
+    const changed = currentUser?.id !== user.id || currentUser?.role !== user.role;
+    currentUser = user;
+    forms.setRole(user.role);
+    get('page-description').textContent = roleDetails[user.role].description;
+    get('orders').hidden = false;
+    if (changed) {
+      const options = [
+        ['orderId', '訂單號'],
+        ...(user.role === 3
+          ? [
+              ['customerId', '客戶 UID'],
+              ['driverId', '送貨員 UID'],
+            ]
+          : []),
+        ['status', '狀態'],
+      ];
+      field.replaceChildren(
+        ...options.map(([value, label]) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          return option;
+        }),
+      );
+      clearSearch();
+      get('orders-table-wrap').hidden = true;
+      get('orders-empty').hidden = true;
+      get('order-pagination').hidden = true;
+      ordersById.clear();
+      loadOrders();
+    }
+  },
+});

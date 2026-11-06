@@ -1,6 +1,5 @@
 # Before read and use this repo
 ```
-26/11/5 2348：請先不要進行任何更改 數據庫尚未更新新版
 目前tech stack:     
 backend : node.js (javascript)      
 frontend : html + css
@@ -28,7 +27,7 @@ npm start
 
 # Logistics Management System — lms2
 
-已適配 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料、修改密碼及管理員新增送貨員帳戶。訂單頁維持準備中，尚未接入訂單 API。
+適配 supabase的 `lms2` 資料庫，提供登入、客戶註冊、個人資料與密碼修改、管理員送貨員名單，以及三種角色分別的訂單管理。
 
 ## 帳戶與資料表
 
@@ -46,7 +45,7 @@ npm start
 
 所有角色可修改自己的登入名稱、姓氏、名字、電郵、電話及通訊地址，不能修改 UID 或角色。FName / fname 沿用為姓氏、最多 10 字；LName / lname 沿用為名字、最多 20 字。登入名稱 20 字、電郵 100 字、電話 18 字、通訊地址 100 字。
 
-其餘資料表為 `addresses`、`packages`、`orders`。Phase 1 每張訂單對應一個包裹，尺寸以 mm 儲存。這次只適配帳戶功能。
+訂單使用 `addresses`、`packages`、`orders` 三張既有資料表。Phase 1 每張訂單對應一個包裹；尺寸以 cm 輸入及顯示（最多三位小數），以 mm 儲存（兩位小數），以整數換算避免浮點誤差。
 
 舊 `lms` schema 保留，但網站和初始化腳本改用 `lms2`；切換前的 Cookie 和畫面快取不會被當作新版登入。
 
@@ -58,9 +57,33 @@ npm start
 
 建立成功會關閉彈窗、清空密碼並重新載入名單。管理員保留自己的登入，新送貨員可使用設定的登入名稱及初始密碼登入。
 
-目前接單數由訂單即時計算：DUID 對應該送貨員，且 Status 為 2 assigned 或 3 out for delivery。少於 10 單為「可用」，10 單或以上為「已滿額」。1 create 與 4 delivered 不計入；此處顯示查詢當下的容量，指派訂單 API 尚未實作。
+目前接單數由訂單即時計算：DUID 對應該送貨員，且 Status 為 2 assigned 或 3 out for delivery。少於 10 單為「可用」，10 單或以上為「已滿額」。1 create 與 4 delivered 不計入；指派 API 會在交易內鎖定該送貨員並重新檢查容量，避免同時派單超過 10 張。
 
 `GET /api/admin/drivers` 與 `POST /api/admin/drivers` 均逐次驗證 Session 及 Admin 身分；Customer、Driver 和未登入請求不可讀取名單或建立帳戶。後端固定建立 Staff／Driver，不接受前端指定 UID 或角色。UID 由資料庫產生 S 前綴，Staff 與 Password 同一交易建立，密碼使用 scrypt 雜湊；沿用跨角色名稱及電郵唯一性限制。
+
+## 訂單管理
+
+三種角色登入後使用 `/orders`：
+
+- Admin：查看全部訂單，按單號、客戶 UID、送貨員 UID 或狀態搜尋。面板右上方的「新增訂單」會開啟表單彈窗。
+- Customer：只可查看及搜尋自己的訂單，搜尋條件為單號或狀態；可查看完整訂單詳細資料。
+- Driver：只可查看及操作指派給自己的訂單。收件資訊只回傳單號、地址、Customer.FName 姓氏及 Address.TEL 數字尾四位；另回傳狀態供配送操作使用。完整姓名、電話、包裹等資料不會傳給司機端。
+
+新增時先查找現有客戶（UID 或登入名稱），再選該客戶已存地址，或輸入新收件地址。新地址會存入該客戶的地址資料，後續訂單可重用；選已存地址時只讀，不修改原地址。包裹類型為普通／生鮮；重量範圍 0.01–999.99 kg，尺寸範圍 0.001–999.999 cm。一張地址、一個包裹與訂單在同一交易中建立，失敗一同回滾。
+
+流程固定為：
+
+```text
+1 CREATE → 2 ASSIGNED → 3 OUT_FOR_DELIVERY → 4 DELIVERED
+```
+
+建立後固定為 CREATE，未指派送貨員。Admin 可稍後按「指派送貨員」，從未完成訂單少於 10 張的送貨員中選擇。Driver 依序按「開始配送」、「確認送達」；不能跳步、重複推進或修改別人的訂單。完成後即不佔用接單名額，所有角色均可查閱自己有權查看的已完成訂單。
+
+搜尋使用完整單號／UID 比對，狀態以選單選擇；每頁 20 張。切回頁面時會重新讀取訂單，也可按「重新整理」。詳細資料使用只讀表單彈窗。窄螢幕將訂單表格排成含欄位名稱的卡片。
+
+訂單列表、詳細資料及指派選單以送貨員姓名顯示：Admin 為 FName＋LName 全名；Customer 只顯示 FName 姓氏，API 不回傳送貨員登入名稱、名字或 UID。
+
+本次不新增取消、改派、修改訂單或獨立地址簿管理功能，也不更改既有 `lms2` schema。
 
 ## 本機啟動
 
@@ -99,11 +122,15 @@ public/
   pages/       login.html、register.html、orders.html、profile.html、password.html、drivers.html
   js/          各頁同名 JS
     shared/    api.js（請求）、workspace.js（Session、側欄、登出）
-  css/         base.css、auth.css、workspace.css
+    orders/    forms.js（新增與指派彈窗）、view.js（列表與詳細資料）
+  css/         base.css、auth.css、workspace.css、orders.css
 src/
   server.js       啟動 HTTP 與資料庫連線
   application.js  API、Session 驗證及錯誤回應
   users.js        三種帳戶的查詢、註冊、個人資料與密碼
+  order-routes.js 訂單 API 路由與角色驗證
+  orders.js       訂單查詢、交易建立、派單與狀態推進
+  order-validation.js 欄位限制、搜尋條件與 cm/mm 換算
   auth.js         密碼雜湊與 token digest
   db.js           PostgreSQL Pool 與 TLS 設定
 database/      schema.sql（lms2 定義，由初始化腳本包在交易內執行）
@@ -120,6 +147,13 @@ certs/         本機憑證，不提交
 - `POST /api/register`：註冊客戶。
 - `GET /api/admin/drivers`：管理員讀取送貨員名單及目前接單數。
 - `POST /api/admin/drivers`：管理員建立送貨員帳戶。
+- `GET /api/orders`：依登入角色篩選的訂單列表；接受 `field`、`q`、`page`。
+- `POST /api/orders`：Admin 建立訂單；接受 `customerId`、`addressId` 或 `address`，以及 `package`。
+- `GET /api/orders/customers?q=...`：Admin 查找客戶。
+- `GET /api/orders/customers/:id/addresses`：Admin 載入指定客戶的已存地址。
+- `GET /api/orders/available-drivers`：Admin 取得目前可用送貨員。
+- `POST /api/orders/:id/assign`：Admin 指派；接受 `driverId`，不接受前端指定狀態。
+- `POST /api/orders/:id/start`、`POST /api/orders/:id/deliver`：Driver 開始配送／確認送達。
 - `GET /api/me`：目前帳戶。
 - `POST /api/me/profile`：修改自己的個人資料。
 - `POST /api/me/password`：修改自己的密碼，撤銷所有 Session。
@@ -135,4 +169,14 @@ npm run format:check
 ```
 
 目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。    
-服務尚未提供忘記密碼、管理員建立其他類型帳戶、角色管理和訂單 API。
+服務尚未提供忘記密碼、管理員建立其他類型帳戶及角色管理。
+
+
+訂單整合測試另放在 `tests/integration/orders.test.js`。只可指定獨立本機測試資料庫（名稱須以 `lms_orders_test_` 開頭），測試自行建立 schema；不可使用已有的專案資料庫，也不讀取 `.env`：
+
+```sh
+LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_orders_test_example' \
+  node --test tests/integration/orders.test.js
+```
+
+本機 PostgreSQL 測試帳戶需要能建立 schema，且有 `anon`／`authenticated` 角色供現有建表 SQL 撤銷權限。測試涵蓋三角色權限、地址歸屬、完整狀態流程、尺寸換算、交易回滾，以及 9 張訂單時同時派單只能再成功 1 張。

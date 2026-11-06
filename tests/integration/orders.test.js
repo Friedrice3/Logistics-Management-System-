@@ -1,0 +1,317 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+import { createApp } from '../../src/application.js';
+import { hashPassword } from '../../src/auth.js';
+import { createCustomer, createDriver, readProfile, listDrivers } from '../../src/users.js';
+
+// Explicit opt-in; never load .env or connect to Supabase from this test.
+const url = process.env.LMS_TEST_DATABASE_URL;
+test(
+  'order lifecycle, role isolation, saved addresses and concurrent capacity against PostgreSQL',
+  { skip: !url },
+  async (t) => {
+    const target = new URL(url);
+    assert.ok(['127.0.0.1', 'localhost'].includes(target.hostname));
+    assert.match(target.pathname, /^\/lms_orders_test_[a-z0-9_]+$/);
+    const database = new pg.Pool({ connectionString: url, ssl: false });
+    t.after(() => database.end());
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        await readFile(new URL('../../database/schema.sql', import.meta.url), 'utf8'),
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    const password = 'Order-Local-Test-123';
+    const profile = (username) =>
+      readProfile({
+        username,
+        familyName: 'Chan',
+        givenName: 'Test',
+        email: username + '@example.invalid',
+        phone: '88888888',
+      });
+    const customer = await createCustomer(database, profile('customer_one'), password);
+    const otherCustomer = await createCustomer(database, profile('customer_two'), password);
+    const driver = await createDriver(database, profile('driver_one'), password);
+    const otherDriver = await createDriver(database, profile('driver_two'), password, 2);
+    const admin = await database.connect();
+    try {
+      await admin.query('BEGIN');
+      const result = await admin.query(
+        "INSERT INTO lms2.admins(aname,fname,lname,email,phone) VALUES ('admin_test','Test','Admin','admin_test@example.invalid','00000000') RETURNING uid",
+      );
+      await admin.query('INSERT INTO lms2.passwords(uid,pwd) VALUES ($1,$2)', [
+        result.rows[0].uid,
+        await hashPassword(password),
+      ]);
+      await admin.query('COMMIT');
+    } catch (error) {
+      await admin.query('ROLLBACK');
+      throw error;
+    } finally {
+      admin.release();
+    }
+    const app = createApp({ database, logger: { error() {} } });
+    const server = await new Promise((resolve) => {
+      const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    t.after(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+    const base = 'http://127.0.0.1:' + server.address().port;
+    async function call(path, cookie, body) {
+      const response = await fetch(base + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return {
+        status: response.status,
+        data: await response.json(),
+        cookie: response.headers.get('set-cookie')?.split(';')[0],
+      };
+    }
+    const login = async (username) => {
+      const result = await call('/api/login', null, { username, password });
+      assert.equal(result.status, 200);
+      return result.cookie;
+    };
+    const a = await login('admin_test');
+    const c = await login('customer_one');
+    const c2 = await login('customer_two');
+    const d = await login('driver_one');
+    const d2 = await login('driver_two');
+    const payload = {
+      customerId: customer.id,
+      address: {
+        line: 'Flat 1, Test Road',
+        recipientName: 'Secret Recipient',
+        phone: '+852 9123 4567',
+        type: 1,
+      },
+      package: {
+        name: 'Books',
+        type: 1,
+        weightKg: '1.25',
+        lengthCm: '12.345',
+        widthCm: '10',
+        heightCm: '20.001',
+      },
+    };
+    const counts = async () =>
+      (
+        await database.query(
+          'SELECT (SELECT count(*) FROM lms2.orders) AS orders, (SELECT count(*) FROM lms2.packages) AS packages, (SELECT count(*) FROM lms2.addresses) AS addresses',
+        )
+      ).rows[0];
+    await t.test(
+      'only Admin can create, assign, search accounts or read address lists',
+      async () => {
+        assert.equal((await call('/api/orders')).status, 401);
+        for (const cookie of [c, d]) {
+          assert.equal((await call('/api/orders', cookie, { ...payload, role: 3 })).status, 403);
+          assert.equal(
+            (await call('/api/orders/1/assign', cookie, { driverId: driver.id })).status,
+            403,
+          );
+          assert.equal((await call('/api/orders/customers?q=customer', cookie)).status, 403);
+          assert.equal(
+            (await call(`/api/orders/customers/${customer.id}/addresses`, cookie)).status,
+            403,
+          );
+          assert.equal((await call('/api/orders/available-drivers', cookie)).status, 403);
+        }
+        assert.deepEqual(await counts(), { orders: '0', packages: '0', addresses: '0' });
+        assert.equal(
+          (await call('/api/orders/customers?q=' + customer.id, a)).data.customers[0].id,
+          customer.id,
+        );
+      },
+    );
+    let oid;
+    let addressId;
+    await t.test(
+      'new address and one parcel are saved atomically with CREATE and exact mm dimensions',
+      async () => {
+        const created = await call('/api/orders', a, {
+          ...payload,
+          status: 4,
+          driverId: driver.id,
+        });
+        assert.equal(created.status, 201);
+        oid = created.data.order.id;
+        const row = (
+          await database.query(
+            'SELECT o.*, p.length,p.width,p.height FROM lms2.orders o JOIN lms2.packages p ON p.uuid=o.puuid WHERE o.oid=$1',
+            [oid],
+          )
+        ).rows[0];
+        addressId = row.auuid;
+        assert.equal(row.status, 1);
+        assert.equal(row.duid, null);
+        assert.equal(row.length, '123.45');
+        assert.equal(row.height, '200.01');
+        assert.equal(
+          (await call('/api/orders?field=orderId&q=' + oid, c)).data.orders[0].package.lengthCm,
+          '12.345',
+        );
+        assert.equal((await call('/api/orders?field=orderId&q=' + oid, c2)).data.total, 0);
+        assert.equal((await call('/api/orders', d)).data.total, 0);
+      },
+    );
+    await t.test(
+      'saved addresses are reusable only by their owner and failures do not leave partial orders',
+      async () => {
+        assert.equal(
+          (await call(`/api/orders/customers/${customer.id}/addresses`, a)).data.addresses[0].id,
+          addressId,
+        );
+        const saved = await call('/api/orders', a, { ...payload, address: undefined, addressId });
+        assert.equal(saved.status, 201);
+        assert.equal((await counts()).addresses, '1');
+        const before = await counts();
+        assert.equal(
+          (await call('/api/orders', a, { ...payload, customerId: otherCustomer.id, addressId }))
+            .status,
+          400,
+        );
+        assert.equal(
+          (await call('/api/orders', a, { ...payload, customerId: 'C999999' })).status,
+          404,
+        );
+        assert.equal(
+          (
+            await call('/api/orders', a, {
+              ...payload,
+              package: { ...payload.package, lengthCm: '1000' },
+            })
+          ).status,
+          400,
+        );
+        assert.deepEqual(await counts(), before);
+        // Force a late INSERT failure to verify rollback removes the just-created address and parcel.
+        await database.query(
+          `CREATE FUNCTION lms2.test_reject_order() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test failure'; END $$; CREATE TRIGGER test_reject_order BEFORE INSERT ON lms2.orders FOR EACH ROW EXECUTE FUNCTION lms2.test_reject_order();`,
+        );
+        try {
+          assert.equal((await call('/api/orders', a, payload)).status, 500);
+          assert.deepEqual(await counts(), before);
+        } finally {
+          await database.query(
+            'DROP TRIGGER test_reject_order ON lms2.orders; DROP FUNCTION lms2.test_reject_order()',
+          );
+        }
+      },
+    );
+    await t.test(
+      'assigned driver receives only allowed fields and can advance only own orders in sequence',
+      async () => {
+        assert.equal(
+          (await call(`/api/orders/${oid}/assign`, a, { driverId: driver.id })).status,
+          200,
+        );
+        const assigned = (await call('/api/orders', d)).data.orders[0];
+        assert.deepEqual(
+          Object.keys(assigned).sort(),
+          ['id', 'status', 'statusName', 'address', 'customerFamilyName', 'phoneLastFour'].sort(),
+        );
+        assert.equal(assigned.customerFamilyName, 'Chan');
+        assert.equal(assigned.phoneLastFour, '4567');
+        assert.equal(JSON.stringify(assigned).includes('Secret Recipient'), false);
+        assert.equal((await call('/api/orders', d2)).data.total, 0);
+        assert.equal((await call(`/api/orders/${oid}/start`, d2, {})).status, 404);
+        assert.equal((await call(`/api/orders/${oid}/deliver`, d, {})).status, 409);
+        assert.equal((await call(`/api/orders/${oid}/start`, c, {})).status, 403);
+        assert.equal((await call(`/api/orders/${oid}/start`, a, {})).status, 403);
+        assert.equal((await call(`/api/orders/${oid}/start`, d, {})).data.order.status, 3);
+        assert.equal((await call(`/api/orders/${oid}/start`, d, {})).status, 409);
+        assert.equal((await call(`/api/orders/${oid}/deliver`, d, {})).data.order.status, 4);
+        assert.equal((await call(`/api/orders/${oid}/deliver`, d, {})).status, 409);
+        assert.equal(
+          (await call(`/api/orders/${oid}/assign`, a, { driverId: otherDriver.id })).status,
+          409,
+        );
+        const mine = (await call('/api/orders?field=status&q=4', c)).data.orders[0];
+        assert.equal(mine.id, oid);
+        assert.equal(mine.driverName, 'Chan');
+        assert.equal(Object.hasOwn(mine, 'driverId'), false);
+        assert.equal(JSON.stringify(mine).includes('driver_one'), false);
+        const adminOrder = (await call('/api/orders?field=orderId&q=' + oid, a)).data.orders[0];
+        assert.equal(adminOrder.driverName, 'Chan Test');
+        assert.equal(adminOrder.driverId, driver.id);
+        assert.ok(mine.updatedAt);
+        assert.equal(
+          (await listDrivers(database)).find((row) => row.id === driver.id).activeOrderCount,
+          0,
+        );
+      },
+    );
+    await t.test(
+      'capacity is enforced under simultaneous assignment at nine active orders',
+      async () => {
+        const ids = [];
+        for (let i = 0; i < 11; i++)
+          ids.push((await call('/api/orders', a, { ...payload, addressId })).data.order.id);
+        for (const id of ids.slice(0, 9))
+          assert.equal(
+            (await call(`/api/orders/${id}/assign`, a, { driverId: driver.id })).status,
+            200,
+          );
+        const responses = await Promise.all(
+          ids.slice(9).map((id) => call(`/api/orders/${id}/assign`, a, { driverId: driver.id })),
+        );
+        assert.deepEqual(responses.map((result) => result.status).sort(), [200, 409]);
+        assert.equal(
+          (await listDrivers(database)).find((row) => row.id === driver.id).activeOrderCount,
+          10,
+        );
+        assert.equal(
+          (await call('/api/orders/available-drivers', a)).data.drivers.some(
+            (row) => row.id === driver.id,
+          ),
+          false,
+        );
+        assert.equal((await call(`/api/orders/${ids[0]}/start`, d, {})).status, 200);
+        assert.equal((await call(`/api/orders/${ids[0]}/deliver`, d, {})).status, 200);
+        assert.equal(
+          (await call('/api/orders/available-drivers', a)).data.drivers.some(
+            (row) => row.id === driver.id,
+          ),
+          true,
+        );
+        const pending = ids[9 + responses.findIndex((result) => result.status === 409)];
+        assert.equal(
+          (await call(`/api/orders/${pending}/assign`, a, { driverId: driver.id })).status,
+          200,
+        );
+      },
+    );
+    await t.test(
+      'search preserves ownership and rejects tampered conditions and malformed IDs',
+      async () => {
+        assert.equal(
+          (await call(`/api/orders?field=customerId&q=${customer.id}`, a)).data.total,
+          13,
+        );
+        assert.equal((await call(`/api/orders?field=driverId&q=${driver.id}`, a)).data.total, 12);
+        assert.equal((await call(`/api/orders?field=customerId&q=${customer.id}`, c2)).status, 400);
+        assert.equal((await call('/api/orders?field=status&q=4', c2)).data.total, 0);
+        assert.equal((await call('/api/orders?q=1%20OR%201=1', a)).status, 400);
+        assert.equal((await call('/api/orders?page=2', a)).data.page, 1);
+      },
+    );
+  },
+);
