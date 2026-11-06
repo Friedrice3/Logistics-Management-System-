@@ -7,6 +7,7 @@
     <title>訂單管理 · Parcel</title>
     <link rel="stylesheet" href="/css/base.css" />
     <link rel="stylesheet" href="/css/workspace.css" />
+    <link rel="stylesheet" href="/css/orders.css" />
     <script type="module" src="/js/orders.js"></script>
   </head>
   <body>
@@ -25,30 +26,276 @@
             <h1 id="page-title" tabindex="-1">訂單管理</h1>
             <p id="page-description" class="muted">查看訂單與配送進度。</p>
           </div>
-          <section id="orders" class="order-panel" aria-labelledby="orders-heading">
+          <p id="order-feedback" class="error orders-feedback" role="status" tabindex="-1"></p>
+          <section id="orders" class="order-panel" aria-labelledby="orders-heading" hidden>
             <div class="panel-heading">
               <h2 id="orders-heading">訂單管理</h2>
-              <span class="status-label">準備中</span>
+              <div class="order-actions">
+                <button id="orders-refresh" class="secondary" type="button">重新整理</button
+                ><button id="order-open-create" class="primary" type="button" hidden>
+                  新增訂單
+                </button>
+              </div>
             </div>
-            <div class="empty-state">
-              <span class="empty-icon" aria-hidden="true">
-                <svg
-                  class="icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                >
-                  <path d="m12 3 9 5-9 5-9-5 9-5Z" />
-                  <path d="M3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5" />
-                </svg>
-              </span>
-              <h3>訂單管理尚未開放</h3>
-              <p id="orders-description" class="muted"></p>
+            <form id="order-search-form" class="order-search" role="search" aria-label="搜尋訂單">
+              <div class="field">
+                <label for="order-search-field">搜尋條件</label
+                ><select id="order-search-field" name="field">
+                  <option value="orderId">訂單號</option>
+                  <option value="status">狀態</option>
+                </select>
+              </div>
+              <div class="field search-value">
+                <label id="order-search-label" for="order-search-query">訂單號</label
+                ><input
+                  id="order-search-query"
+                  name="q"
+                  maxlength="19"
+                  inputmode="numeric"
+                  placeholder="輸入完整訂單號"
+                /><select id="order-search-status" aria-label="搜尋的訂單狀態" hidden disabled>
+                  <option value="">全部狀態</option>
+                  <option value="1">已建立</option>
+                  <option value="2">已指派</option>
+                  <option value="3">配送中</option>
+                  <option value="4">已送達</option>
+                </select>
+              </div>
+              <button id="order-search-submit" class="primary" type="submit">搜尋</button
+              ><button id="order-search-clear" class="secondary" type="button">清除</button>
+            </form>
+            <p id="orders-loading" class="order-loading" role="status" hidden>正在載入訂單…</p>
+            <div
+              id="orders-table-wrap"
+              class="order-table-wrap"
+              role="region"
+              aria-label="訂單表格，可橫向捲動"
+              tabindex="0"
+              hidden
+            >
+              <table class="orders-table">
+                <thead>
+                  <tr id="order-table-head"></tr>
+                </thead>
+                <tbody id="order-table-body"></tbody>
+              </table>
+            </div>
+            <div id="orders-empty" class="empty-state" hidden>
+              <h3>沒有符合的訂單</h3>
+              <p id="orders-empty-description" class="muted"></p>
+            </div>
+            <div id="order-pagination" class="order-pagination" hidden>
+              <p id="order-count" role="status" aria-live="polite" aria-atomic="true"></p>
+              <div class="order-actions">
+                <button id="orders-previous" class="secondary" type="button">上一頁</button
+                ><span id="order-page"></span
+                ><button id="orders-next" class="secondary" type="button">下一頁</button>
+              </div>
             </div>
           </section>
         </div>
       </main>
+      <dialog id="order-create-dialog" class="order-dialog" aria-labelledby="order-create-heading">
+        <div class="dialog-header">
+          <h2 id="order-create-heading">新增訂單</h2>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-order-dialog="order-create-dialog"
+            aria-label="關閉新增訂單視窗"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="dialog-body">
+          <form id="order-create-form">
+            <p id="order-create-feedback" class="error" role="status" tabindex="-1"></p>
+            <fieldset>
+              <legend>客戶</legend>
+              <label for="order-customer-query">客戶 UID 或登入名稱</label>
+              <div class="customer-lookup">
+                <input id="order-customer-query" maxlength="20" autocomplete="off" /><button
+                  id="order-customer-find"
+                  class="secondary"
+                  type="button"
+                >
+                  查找客戶
+                </button>
+              </div>
+              <p id="order-customer-feedback" class="small-text" role="status"></p>
+              <label for="order-customer">選擇客戶</label
+              ><select id="order-customer" required>
+                <option value="">請先查找客戶</option>
+              </select>
+            </fieldset>
+            <fieldset id="order-address-fields" hidden>
+              <legend>收件資料</legend>
+              <label for="order-address-select">收件地址</label
+              ><select id="order-address-select">
+                <option value="">輸入新地址</option>
+              </select>
+              <p id="order-address-feedback" class="small-text" role="status"></p>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="order-recipient">收件人姓名</label
+                  ><input id="order-recipient" maxlength="20" required />
+                </div>
+                <div class="field">
+                  <label for="order-phone">收件電話</label
+                  ><input id="order-phone" type="tel" maxlength="18" required />
+                </div>
+                <div class="field full-width">
+                  <label for="order-address">英文地址</label
+                  ><textarea id="order-address" maxlength="100" rows="3" required></textarea>
+                </div>
+                <div class="field">
+                  <label for="order-address-type">地址類型</label
+                  ><select id="order-address-type">
+                    <option value="1">住宅地址</option>
+                    <option value="2">驛站地址</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="order-postcode">郵政編碼 <span class="optional">選填</span></label
+                  ><input id="order-postcode" maxlength="6" />
+                </div>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>包裹</legend>
+              <div class="form-grid">
+                <div class="field full-width">
+                  <label for="order-package-name">包裹名稱</label
+                  ><input id="order-package-name" maxlength="100" required />
+                </div>
+                <div class="field">
+                  <label for="order-package-type">包裹類型</label
+                  ><select id="order-package-type">
+                    <option value="1">普通包裹</option>
+                    <option value="2">生鮮包裹</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="order-weight">重量（kg）</label
+                  ><input
+                    id="order-weight"
+                    type="number"
+                    min="0.01"
+                    max="999.99"
+                    step="0.01"
+                    value="1.00"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="order-length">長度（cm）</label
+                  ><input
+                    id="order-length"
+                    type="number"
+                    min="0.001"
+                    max="999.999"
+                    step="0.001"
+                    value="10"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="order-width">寬度（cm）</label
+                  ><input
+                    id="order-width"
+                    type="number"
+                    min="0.001"
+                    max="999.999"
+                    step="0.001"
+                    value="10"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="order-height">高度（cm）</label
+                  ><input
+                    id="order-height"
+                    type="number"
+                    min="0.001"
+                    max="999.999"
+                    step="0.001"
+                    value="10"
+                    required
+                  />
+                </div>
+              </div>
+            </fieldset>
+            <div class="dialog-actions">
+              <button class="secondary" type="button" data-close-order-dialog="order-create-dialog">
+                取消</button
+              ><button id="order-create-submit" class="primary" type="submit">建立訂單</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+      <dialog
+        id="order-assign-dialog"
+        class="order-dialog compact-dialog"
+        aria-labelledby="order-assign-heading"
+      >
+        <div class="dialog-header">
+          <h2 id="order-assign-heading">指派送貨員</h2>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-order-dialog="order-assign-dialog"
+            aria-label="關閉指派送貨員視窗"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="dialog-body">
+          <p id="order-assign-summary"></p>
+          <form id="order-assign-form">
+            <p id="order-assign-feedback" class="error" role="status" tabindex="-1"></p>
+            <label for="order-driver">可用送貨員</label
+            ><select id="order-driver" required>
+              <option value="">正在載入…</option>
+            </select>
+            <div class="dialog-actions">
+              <button type="button" class="secondary" data-close-order-dialog="order-assign-dialog">
+                取消</button
+              ><button id="order-assign-submit" class="primary" type="submit">確認指派</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+      <dialog
+        id="order-details-dialog"
+        class="order-dialog"
+        aria-labelledby="order-details-heading"
+      >
+        <div class="dialog-header">
+          <h2 id="order-details-heading">訂單詳細資料</h2>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-order-dialog="order-details-dialog"
+            aria-label="關閉訂單詳細資料視窗"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="dialog-body">
+          <form id="order-details-form">
+            <div id="order-detail-fields" class="form-grid"></div>
+            <div class="dialog-actions">
+              <button
+                type="button"
+                class="secondary"
+                data-close-order-dialog="order-details-dialog"
+              >
+                關閉
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
     </div>
     <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>
   </body>

@@ -1,0 +1,258 @@
+import {
+  DRIVER_ORDER_LIMIT,
+  ORDER_STATUSES,
+  accountId,
+  mmToCm,
+  orderError,
+  orderId,
+  readOrder,
+  readOrderSearch,
+} from './order-validation.js';
+
+function publicOrder(row, role) {
+  const common = {
+    id: String(row.oid),
+    status: Number(row.status),
+    statusName: ORDER_STATUSES[row.status],
+    address: row.adreen,
+  };
+  if (role === 2) {
+    return {
+      ...common,
+      customerFamilyName: row.customer_family_name,
+      phoneLastFour: row.phone_last_four,
+    };
+  }
+  return {
+    ...common,
+    customerId: row.cuid,
+    customerName: row.customer_name,
+    customerFamilyName: row.customer_family_name,
+    ...(role === 3 ? { driverId: row.duid } : {}),
+    driverName:
+      row.driver_family_name === null
+        ? null
+        : role === 3
+          ? [row.driver_family_name, row.driver_given_name].filter(Boolean).join(' ')
+          : row.driver_family_name,
+    recipientName: row.recipient_name,
+    phone: row.tel,
+    postalCode: row.pcode || '',
+    addressType: Number(row.address_type),
+    createdAt: row.cdate,
+    updatedAt: row.up_date,
+    package: {
+      name: row.package_name,
+      type: Number(row.package_type),
+      weightKg: row.weight,
+      lengthCm: mmToCm(row.length),
+      widthCm: mmToCm(row.width),
+      heightCm: mmToCm(row.height),
+    },
+  };
+}
+
+export async function listOrders(database, user, query = {}) {
+  const search = readOrderSearch(query, user.role);
+  const parameters = [];
+  const conditions = [];
+  const bind = (value) => {
+    parameters.push(value);
+    return '$' + parameters.length;
+  };
+  if (user.role === 1) conditions.push('o.cuid = ' + bind(user.uid));
+  else if (user.role === 2) conditions.push('o.duid = ' + bind(user.uid));
+  else if (user.role !== 3) throw orderError('帳戶角色無效。', 403);
+  const columns = {
+    orderId: 'o.oid',
+    customerId: 'o.cuid',
+    driverId: 'o.duid',
+    status: 'o.status',
+  };
+  if (search.value !== '') conditions.push(columns[search.field] + ' = ' + bind(search.value));
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
+  const count = await database.query(
+    `SELECT count(*)::integer AS total FROM lms2.orders o ${where}`,
+    parameters,
+  );
+  const total = count.rows[0].total;
+  const page = Math.min(search.page, Math.max(1, Math.ceil(total / search.pageSize)));
+  // Driver SQL itself selects only the information permitted for this role.
+  const selected =
+    user.role === 2
+      ? `o.oid, o.status, a.adreen, c.fname AS customer_family_name,
+       right(regexp_replace(a.tel, '[^0-9]', '', 'g'), 4) AS phone_last_four`
+      : `o.*, a.adreen, a.name AS recipient_name, a.tel, a.pcode, a.type AS address_type,
+       c.uname AS customer_name, c.fname AS customer_family_name,
+       s.fname AS driver_family_name${user.role === 3 ? ', s.lname AS driver_given_name' : ''},
+       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height`;
+  const limit = bind(search.pageSize);
+  const offset = bind((page - 1) * search.pageSize);
+  const result = await database.query(
+    `SELECT ${selected}
+     FROM lms2.orders o
+     JOIN lms2.addresses a ON a.uuid = o.auuid
+     JOIN lms2.customers c ON c.uid = o.cuid
+     ${user.role === 2 ? '' : 'JOIN lms2.packages p ON p.uuid = o.puuid LEFT JOIN lms2.staff s ON s.uid = o.duid'}
+     ${where} ORDER BY o.cdate DESC, o.oid DESC LIMIT ${limit} OFFSET ${offset}`,
+    parameters,
+  );
+  return {
+    orders: result.rows.map((row) => publicOrder(row, user.role)),
+    total,
+    page,
+    pageSize: search.pageSize,
+  };
+}
+
+export async function findCustomers(database, query) {
+  if (typeof query !== 'string' || !query.trim() || query.trim().length > 20)
+    throw orderError('請輸入客戶 UID 或登入名稱（最多 20 字）。');
+  const result = await database.query(
+    `SELECT uid, uname, fname, lname FROM lms2.customers
+     WHERE lower(uid) = lower($1) OR lower(uname) LIKE lower($2) ESCAPE '\\'
+     ORDER BY uid LIMIT 20`,
+    [query.trim(), '%' + query.trim().replace(/[\\%_]/g, '\\$&') + '%'],
+  );
+  return result.rows.map((row) => ({
+    id: row.uid,
+    name: row.uname,
+    familyName: row.fname,
+    givenName: row.lname,
+  }));
+}
+
+export async function customerAddresses(database, id) {
+  const customerId = accountId(id, 'C');
+  const result = await database.query(
+    `SELECT uuid, adreen, name, tel, pcode, type FROM lms2.addresses WHERE uid = $1 ORDER BY adreen, uuid`,
+    [customerId],
+  );
+  return result.rows.map((row) => ({
+    id: row.uuid,
+    line: row.adreen,
+    recipientName: row.name,
+    phone: row.tel,
+    postalCode: row.pcode || '',
+    type: row.type,
+  }));
+}
+
+export async function createOrder(database, body) {
+  const data = readOrder(body);
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const customer = await client.query(
+      'SELECT uid FROM lms2.customers WHERE uid = $1 FOR KEY SHARE',
+      [data.customerId],
+    );
+    if (!customer.rowCount) throw orderError('找不到此客戶，請重新選擇。', 404);
+    let addressId = data.addressId;
+    if (addressId) {
+      const address = await client.query(
+        'SELECT uuid FROM lms2.addresses WHERE uuid = $1 AND uid = $2 FOR KEY SHARE',
+        [addressId, data.customerId],
+      );
+      if (!address.rowCount) throw orderError('此地址不屬於所選客戶，請重新選擇。');
+    } else {
+      const a = data.address;
+      const address = await client.query(
+        'INSERT INTO lms2.addresses (uid, adreen, name, tel, pcode, type) VALUES ($1,$2,$3,$4,$5,$6) RETURNING uuid',
+        [data.customerId, a.line, a.recipientName, a.phone, a.postalCode || null, a.type],
+      );
+      addressId = address.rows[0].uuid;
+    }
+    const p = data.parcel;
+    const parcel = await client.query(
+      'INSERT INTO lms2.packages (name,type,weight,length,width,height) VALUES ($1,$2,$3,$4,$5,$6) RETURNING uuid',
+      [p.name, p.type, p.weightKg, p.lengthMm, p.widthMm, p.heightMm],
+    );
+    const result = await client.query(
+      'INSERT INTO lms2.orders (cuid,auuid,puuid) VALUES ($1,$2,$3) RETURNING oid',
+      [data.customerId, addressId, parcel.rows[0].uuid],
+    );
+    await client.query('COMMIT');
+    return { id: String(result.rows[0].oid), status: 1, statusName: 'CREATE' };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function availableDrivers(database) {
+  const result = await database.query(
+    `SELECT s.uid, s.sname, s.fname, s.lname, s.deliveryway, count(o.oid)::integer AS active_count
+     FROM lms2.staff s LEFT JOIN lms2.orders o ON o.duid = s.uid AND o.status IN (2,3)
+     GROUP BY s.uid HAVING count(o.oid) < $1 ORDER BY count(o.oid), s.uid`,
+    [DRIVER_ORDER_LIMIT],
+  );
+  return result.rows.map((row) => ({
+    id: row.uid,
+    name: row.sname,
+    familyName: row.fname,
+    givenName: row.lname,
+    deliveryWay: row.deliveryway,
+    activeOrderCount: row.active_count,
+    orderLimit: DRIVER_ORDER_LIMIT,
+  }));
+}
+
+export async function assignOrder(database, id, driver) {
+  const oid = orderId(id);
+  const driverId = accountId(driver, 'S');
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    // Serialize assignments for this driver before checking their current load.
+    const staff = await client.query('SELECT uid FROM lms2.staff WHERE uid = $1 FOR UPDATE', [
+      driverId,
+    ]);
+    if (!staff.rowCount) throw orderError('找不到此送貨員。', 404);
+    const order = await client.query('SELECT status FROM lms2.orders WHERE oid = $1 FOR UPDATE', [
+      oid,
+    ]);
+    if (!order.rowCount) throw orderError('找不到此訂單。', 404);
+    if (Number(order.rows[0].status) !== 1)
+      throw orderError('此訂單已被指派或狀態已變更，請重新整理。', 409);
+    const count = await client.query(
+      'SELECT count(*)::integer AS total FROM lms2.orders WHERE duid = $1 AND status IN (2,3)',
+      [driverId],
+    );
+    if (count.rows[0].total >= DRIVER_ORDER_LIMIT)
+      throw orderError('此送貨員已接滿 10 張訂單，請選擇其他送貨員。', 409);
+    await client.query('UPDATE lms2.orders SET duid = $1, status = 2 WHERE oid = $2', [
+      driverId,
+      oid,
+    ]);
+    await client.query('COMMIT');
+    return { id: oid, status: 2, statusName: 'ASSIGNED' };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function advanceOrder(database, user, id, action) {
+  const oid = orderId(id);
+  const transition = { start: [2, 3], deliver: [3, 4] }[action];
+  if (!transition) throw orderError('無效的配送操作。');
+  // Ownership and the current state are checked atomically in the UPDATE.
+  const result = await database.query(
+    'UPDATE lms2.orders SET status = $1 WHERE oid = $2 AND duid = $3 AND status = $4 RETURNING oid',
+    [transition[1], oid, user.uid, transition[0]],
+  );
+  if (!result.rowCount) {
+    const visible = await database.query(
+      'SELECT oid FROM lms2.orders WHERE oid = $1 AND duid = $2',
+      [oid, user.uid],
+    );
+    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
+    throw orderError('訂單狀態已變更，請重新整理；配送狀態必須依序更新。', 409);
+  }
+  return { id: oid, status: transition[1], statusName: ORDER_STATUSES[transition[1]] };
+}

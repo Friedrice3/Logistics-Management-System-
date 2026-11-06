@@ -1,4 +1,5 @@
 import { hashPassword, verifyPassword } from './auth.js';
+import { DRIVER_ORDER_LIMIT } from './order-validation.js';
 
 // A shared read shape keeps the HTTP response unchanged. Roles come from the
 // source table, not from a stored PermissionRole or a browser-supplied value.
@@ -20,8 +21,6 @@ const ACCOUNT_TABLES = {
   2: { table: 'lms2.staff', nameColumn: 'sname' },
   3: { table: 'lms2.admins', nameColumn: 'aname' },
 };
-
-const DRIVER_ORDER_LIMIT = 10;
 
 export function publicUser(row) {
   return {
