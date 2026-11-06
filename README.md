@@ -27,7 +27,7 @@ npm start
 
 # Logistics Management System — lms2
 
-已適配《草稿-9》的 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料及修改密碼。訂單頁維持準備中，尚未接入訂單 API。
+已適配 `lms2` 資料庫，提供登入、客戶註冊、修改個人資料及修改密碼。訂單頁維持準備中，尚未接入訂單 API。
 
 ## 帳戶與資料表
 
@@ -35,13 +35,13 @@ npm start
 - Driver → `lms2.staff`，登入名稱欄位 `sname`，UID 前綴 `S`。
 - Admin → `lms2.admins`，登入名稱欄位 `aname`，UID 前綴 `A`。
 - PostgreSQL 自動產生前綴和流水號；程式新增帳戶時不自行計算 UID。流水號可能因交易回滾而跳號。
-- 資料表不存 PermissionRole。後端按查到的帳戶表識別角色，API 仍回傳 1 Customer、2 Driver、3 Admin，供現有頁面顯示。
+- 資料表已經不再存 PermissionRole。後端直接按查到的帳戶表識別角色，API 仍回傳 1 Customer、2 Driver、3 Admin，供現有頁面顯示。
 - 登入使用登入名稱及密碼，名稱不分大小寫；電郵和 UID 不作登入名稱。三種角色之間也不可使用重複的登入名稱或電郵。
-- 公開註冊只會新增 Customer，忽略前端傳來的 UID 或角色。
+- 公開註冊只會新增 Customer。
 - 密碼存於 `lms2.passwords.pwd`，使用 scrypt 與隨機 salt；`version` 記錄改密碼時間。
 - 帳戶與密碼同一交易新增。帳戶的 UID 外鍵延後至 COMMIT 檢查，確保兩筆一同成功或一同回滾。
-- Session 使用 `lms2.sessions` 的 `tokenhash`、`uid`、`expiretime`。瀏覽器持有 HttpOnly / SameSite=Strict Cookie，資料庫只存 token 的 SHA-256 digest；有效期 8 小時。
-- 修改密碼須先驗證目前密碼，完成後撤銷該帳戶所有 Session，再重新登入。新密碼須為 12 至 256 字元。
+- Session 使用 `lms2.sessions` 的 `tokenhash`、`uid`、`expiretime`。瀏覽器持有 HttpOnly / SameSite=Strict Cookie，資料庫只存 token 的 SHA-256 digest；token目前默認有效期 8 小時。
+- 修改密碼須先驗證目前密碼，完成後撤銷該帳戶所有 Session，再重新登入。新密碼須為 12 至 256 字元。（後續新增忘記密碼功能）
 
 所有角色可修改自己的登入名稱、姓氏、名字、電郵、電話及通訊地址，不能修改 UID 或角色。FName / fname 沿用為姓氏、最多 10 字；LName / lname 沿用為名字、最多 20 字。登入名稱 20 字、電郵 100 字、電話 18 字、通訊地址 100 字。
 
@@ -119,4 +119,5 @@ npm test
 npm run format:check
 ```
 
-目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。尚未提供忘記密碼、管理員建立用戶、角色管理和訂單 API。
+目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。    
+服務尚未提供忘記密碼、管理員建立用戶、角色管理和訂單 API。
