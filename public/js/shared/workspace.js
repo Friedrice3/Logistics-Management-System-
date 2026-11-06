@@ -22,6 +22,20 @@ const sidebarMarkup = `
               </svg>
               <span>訂單管理</span>
             </a>
+            <a class="nav-item" href="/drivers" data-page="drivers" data-admin-only hidden>
+              <svg
+                class="icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="7" r="4" />
+                <path d="M2 21v-2a7 7 0 0 1 14 0v2M20 8v8M16 12h8" />
+              </svg>
+              <span>送貨員名單</span>
+            </a>
             <a class="nav-item" href="/profile" data-page="profile">
               <svg
                 class="icon"
@@ -178,10 +192,14 @@ function renderWorkspaceUser(user) {
   document.getElementById('user-role').textContent = role.label;
   document.getElementById('avatar').textContent = Array.from(user.name)[0] || '';
   document.getElementById('logout').disabled = false;
+  document.getElementById('sidebar').classList.toggle('has-admin-links', user.role === 3);
+  for (const link of document.querySelectorAll('[data-admin-only]')) {
+    link.hidden = user.role !== 3;
+  }
   if (!workspaceReady) {
     workspaceReady = true;
     for (const control of document.querySelectorAll(
-      '#workspace form input, #workspace form button',
+      '#workspace form input, #workspace form select, #workspace form button',
     )) {
       control.disabled = false;
     }
@@ -276,7 +294,7 @@ export async function initWorkspace(page, options = {}) {
 
   // First visit: show the page shell and load only its account fields.
   for (const control of document.querySelectorAll(
-    '#workspace form input, #workspace form button',
+    '#workspace form input, #workspace form select, #workspace form button',
   )) {
     control.disabled = true;
   }
