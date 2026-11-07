@@ -44,6 +44,7 @@ url在project overview，testserver字樣下面有一個網址 旁邊有個copy�
 - 密碼存於 `lms2.passwords.pwd`，使用 scrypt 與隨機 salt；`version` 記錄改密碼時間。
 - 帳戶與密碼同一交易新增。帳戶的 UID 外鍵延後至 COMMIT 檢查，確保兩筆一同成功或一同回滾。
 - Session 使用 `lms2.sessions` 的 `tokenhash`、`uid`、`expiretime`。瀏覽器持有 HttpOnly / SameSite=Strict Cookie，資料庫只存 token 的 SHA-256 digest；token目前默認有效期 8 小時。
+- 每個帳戶只保留一個 Session。新登入成功後會替換同一 UID 的 Session，舊瀏覽器下一次呼叫受保護的 API 時須重新登入。
 - 修改密碼須先驗證目前密碼，完成後撤銷該帳戶所有 Session，再重新登入。新密碼須為 12 至 256 字元。（後續新增忘記密碼功能）
 
 所有角色可修改自己的登入名稱、姓氏、名字、電郵、電話及通訊地址，不能修改 UID 或角色。FName / fname 沿用為姓氏、最多 10 字；LName / lname 沿用為名字、最多 20 字。登入名稱 20 字、電郵 100 字、電話 18 字、通訊地址 100 字。

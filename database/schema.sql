@@ -173,9 +173,9 @@ FOR EACH ROW EXECUTE FUNCTION lms2.check_account_identity();
 CREATE TABLE lms2.sessions (
   tokenhash text PRIMARY KEY,
   uid varchar(19) NOT NULL REFERENCES lms2.passwords(uid) ON DELETE CASCADE,
-  expiretime timestamptz NOT NULL
+  expiretime timestamptz NOT NULL,
+  CONSTRAINT sessions_one_per_uid UNIQUE (uid)
 );
-CREATE INDEX sessions_uid_idx ON lms2.sessions (uid);
 CREATE INDEX sessions_expiretime_idx ON lms2.sessions (expiretime);
 
 CREATE TABLE lms2.addresses (

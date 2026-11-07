@@ -98,7 +98,9 @@ async function replaceSession(database, uid, previousToken, newToken) {
     ]);
     await client.query(
       `INSERT INTO lms2.sessions (tokenhash, uid, expiretime)
-       VALUES ($1, $2, now() + interval '8 hours')`,
+       VALUES ($1, $2, now() + interval '8 hours')
+       ON CONFLICT (uid) DO UPDATE
+       SET tokenhash = EXCLUDED.tokenhash, expiretime = EXCLUDED.expiretime`,
       [tokenHash(newToken), uid],
     );
     await client.query('COMMIT');

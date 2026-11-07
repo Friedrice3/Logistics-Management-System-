@@ -72,6 +72,11 @@ function createTestDatabase() {
             if (database.failSessionInsert) {
               throw new Error('Session insert failed');
             }
+            if (sql.includes('ON CONFLICT (uid)')) {
+              for (const [hash, session] of pendingSessions) {
+                if (session.uid === parameters[1]) pendingSessions.delete(hash);
+              }
+            }
             pendingSessions.set(parameters[0], {
               uid: parameters[1],
               expiresAt: Date.now() + 8 * 60 * 60 * 1000,
@@ -286,7 +291,7 @@ test('session replacement rolls back if insertion fails', async (t) => {
 test('logging in rotates the current token and cleans up expired sessions', async (t) => {
   const { baseUrl, post, database } = await startServer(t);
   const original = await logIn(post);
-  database.sessions.set('expired', { uid: 'A1', expiresAt: 0 });
+  database.sessions.set('expired', { uid: 'A2', expiresAt: 0 });
   const replacement = await logIn(post, { Cookie: original.cookie });
   assert.notEqual(replacement.cookie, original.cookie);
   assert.equal(database.sessions.size, 1);
@@ -294,6 +299,19 @@ test('logging in rotates the current token and cleans up expired sessions', asyn
     (await fetch(baseUrl + '/api/me', { headers: { Cookie: original.cookie } })).status,
     401,
   );
+});
+
+test('logging in without the previous cookie replaces the account session', async (t) => {
+  const { baseUrl, post, database } = await startServer(t);
+  const original = await logIn(post);
+  const replacement = await logIn(post);
+  assert.notEqual(replacement.cookie, original.cookie);
+  assert.equal(database.sessions.size, 1);
+
+  const checkSession = (cookie) => fetch(baseUrl + '/api/me', { headers: { Cookie: cookie } });
+  assert.equal((await checkSession(original.cookie)).status, 401);
+  assert.equal((await post('/api/logout', {}, { Cookie: original.cookie })).status, 200);
+  assert.equal((await checkSession(replacement.cookie)).status, 200);
 });
 
 test('expired sessions clear the stale cookie and deleted accounts lose access', async (t) => {
