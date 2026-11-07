@@ -11,6 +11,16 @@ try {
   }
 
   pool = createDatabasePool();
+  const { rows } = await pool.query(`
+    SELECT EXISTS (
+      SELECT 1 FROM pg_constraint
+      WHERE conrelid = to_regclass('lms2.sessions')
+        AND conname = 'sessions_one_per_uid' AND contype = 'u'
+    ) AS present
+  `);
+  if (!rows[0].present) {
+    throw new Error('please check database version and apply the latest migrations.');
+  }
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',
