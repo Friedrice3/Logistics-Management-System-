@@ -22,10 +22,29 @@
         </header>
         <div class="main-content">
           <p id="session-notice" class="session-notice" role="status" hidden></p>
-          <div class="page-heading">
-            <span class="eyebrow">DELIVERY OPERATIONS</span>
-            <h1 id="page-title" tabindex="-1">訂單管理</h1>
-            <p id="page-description" class="muted">查看訂單與配送進度。</p>
+          <div class="page-heading orders-page-heading">
+            <div>
+              <span class="eyebrow">DELIVERY OPERATIONS</span>
+              <h1 id="page-title" tabindex="-1">訂單管理</h1>
+              <p id="page-description" class="muted">查看訂單與配送進度。</p>
+            </div>
+            <dl
+              id="driver-order-counts"
+              class="driver-order-counts"
+              aria-label="我的配送工作"
+              aria-live="polite"
+              aria-atomic="true"
+              hidden
+            >
+              <div>
+                <dt>待接取</dt>
+                <dd id="driver-assigned-count">—</dd>
+              </div>
+              <div>
+                <dt>派送中</dt>
+                <dd id="driver-delivery-count">—</dd>
+              </div>
+            </dl>
           </div>
           <p id="order-feedback" class="error orders-feedback" role="status" tabindex="-1"></p>
           <section id="orders" class="order-panel" aria-labelledby="orders-heading" hidden>
