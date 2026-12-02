@@ -245,3 +245,9 @@
     padding: 16px;
   }
 }
+
+.order-route-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#176b52" />
+    <title>配送路線 · Parcel</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/workspace.css" />
+    <link rel="stylesheet" href="/css/drawers.css" />
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/css/routes.css" />
+    <script src="/vendor/leaflet/leaflet.js" defer></script>
+    <script type="module" src="/js/routes.js"></script>
+  </head>
+  <body>
+    <div class="workspace route-workspace">
+      <aside id="sidebar" class="sidebar"></aside>
+      <main id="workspace" class="main">
+        <header class="topbar">
+          <span>工作台</span><span aria-hidden="true">/</span><span>配送路線</span>
+        </header>
+        <div class="main-content route-content">
+          <p id="session-notice" class="session-notice" role="status" hidden></p>
+          <div class="route-page-heading">
+            <div class="page-heading">
+              <p class="eyebrow">DELIVERY ROUTE</p>
+              <h1>配送路線</h1>
+              <p class="muted">排好下一站，專注每一次送達。</p>
+            </div>
+            <a class="secondary route-back" href="/orders">返回訂單</a>
+          </div>
+          <p id="route-feedback" class="error" role="status" tabindex="-1"></p>
+          <div id="route-loading" class="route-loading" role="status">正在載入配送訂單…</div>
+          <section id="route-empty" class="route-empty" hidden>
+            <span class="empty-map-icon" aria-hidden="true">↗</span>
+            <h2>目前沒有配送中的訂單</h2>
+            <p class="muted">先在訂單管理接取訂單，再回來安排配送路線。</p>
+            <a class="primary route-back" href="/orders">查看我的訂單</a>
+          </section>
+          <div id="route-layout" class="route-layout" hidden>
+            <aside class="route-controls" aria-label="配送規劃與站點">
+              <details id="route-settings" class="route-card" open>
+                <summary>
+                  本次配送 <span id="selection-count" class="route-small-count"></span>
+                </summary>
+                <div class="route-settings-body">
+                  <div class="route-field">
+                    <span class="route-field-label">出發地點</span
+                    ><button id="choose-start" type="button" class="start-location">
+                      <span class="start-dot" aria-hidden="true"></span
+                      ><span id="start-label">選擇出發地點</span><span aria-hidden="true">↗</span>
+                    </button>
+                  </div>
+                  <div class="route-options">
+                    <div>
+                      <label for="route-objective">規劃方式</label
+                      ><select id="route-objective">
+                        <option value="duration">較少行車時間</option>
+                        <option value="distance">較短行車距離</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="route-ending">配送結束</label
+                      ><select id="route-ending">
+                        <option value="last">最後一站結束</option>
+                        <option value="return">返回出發地點</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="stop-selection-heading">
+                    <span>配送中的訂單</span
+                    ><button id="select-all" type="button" class="route-text-button">全選</button>
+                  </div>
+                  <div id="order-selection" class="order-selection"></div>
+                  <button id="plan-route" type="button" class="primary route-full-button">
+                    規劃配送路線 <span aria-hidden="true">→</span>
+                  </button>
+                  <p class="route-footnote">目前為行車路線；預計時間不包含交通及停靠時間。</p>
+                </div>
+              </details>
+              <section
+                id="route-next"
+                class="route-card next-stop-card"
+                aria-labelledby="next-heading"
+                hidden
+              >
+                <div class="next-heading-row">
+                  <p id="next-kicker" class="eyebrow">NEXT STOP</p>
+                  <span id="next-progress" class="route-small-count"></span>
+                </div>
+                <h2 id="next-heading"></h2>
+                <p id="next-address"></p>
+                <p id="next-recipient" class="muted"></p>
+                <label id="route-review" class="route-review"
+                  ><input id="locations-confirmed" type="checkbox" />已核對地圖上的收件位置</label
+                >
+                <button id="route-action" type="button" class="primary route-full-button"></button>
+              </section>
+              <section
+                id="itinerary-panel"
+                class="route-card itinerary-panel"
+                aria-labelledby="itinerary-heading"
+                hidden
+              >
+                <div class="itinerary-heading">
+                  <h2 id="itinerary-heading">配送順序</h2>
+                  <button id="edit-route" type="button" class="route-text-button">重新規劃</button>
+                </div>
+                <ol id="route-itinerary" class="route-itinerary"></ol>
+              </section>
+            </aside>
+            <section class="route-map-panel" aria-label="配送路線地圖">
+              <div class="map-toolbar">
+                <div>
+                  <span class="map-mode-dot" aria-hidden="true"></span
+                  ><strong id="map-title">本次配送地圖</strong>
+                </div>
+                <button id="fit-map" type="button" class="secondary">查看全程</button>
+              </div>
+              <div class="map-surface">
+                <div
+                  id="delivery-map"
+                  aria-label="地圖，可縮放及拖動；亦可使用左側的站點清單"
+                ></div>
+                <p id="map-placeholder" class="map-placeholder">
+                  選擇出發地點，為你的訂單安排順路的配送。
+                </p>
+                <p id="map-pick-hint" class="map-pick-hint" hidden>
+                  點選地圖設定位置 <button id="cancel-pick" type="button">取消</button>
+                </p>
+                <p id="map-tile-error" class="map-tile-error" hidden>
+                  底圖暫時無法載入，仍可查看配送清單及路線。
+                </p>
+              </div>
+              <dl class="route-summary" aria-live="polite">
+                <div>
+                  <dt>配送站點</dt>
+                  <dd id="summary-stops">—</dd>
+                </div>
+                <div>
+                  <dt>預計里程</dt>
+                  <dd id="summary-distance">—</dd>
+                </div>
+                <div>
+                  <dt>預計行車</dt>
+                  <dd id="summary-duration">—</dd>
+                </div>
+              </dl>
+              <p id="route-warnings" class="route-warnings" role="status" hidden></p>
+              <details id="route-directions" class="route-directions" hidden>
+                <summary>查看下一站行車指示</summary>
+                <ol id="directions-list"></ol>
+              </details>
+            </section>
+          </div>
+          <p id="notification" class="notification" role="status" hidden></p>
+        </div>
+      </main>
+      <dialog
+        id="location-dialog"
+        class="drawer drawer-form location-drawer"
+        aria-labelledby="location-heading"
+      >
+        <div class="dialog-header">
+          <div>
+            <p class="eyebrow">LOCATION</p>
+            <h2 id="location-heading">選擇出發地點</h2>
+          </div>
+          <button id="location-close" class="dialog-close" type="button" aria-label="關閉位置選擇">
+            ✕
+          </button>
+        </div>
+        <div class="dialog-body">
+          <p id="location-original" class="muted"></p>
+          <form id="location-search">
+            <label for="location-query">地址或地點名稱</label>
+            <div class="location-search-row">
+              <input
+                id="location-query"
+                maxlength="150"
+                placeholder="例如：中環國際金融中心"
+                autocomplete="off"
+              /><button id="location-search-button" class="secondary" type="submit">搜尋</button>
+            </div>
+          </form>
+          <p id="location-feedback" class="error" role="status" tabindex="-1"></p>
+          <div id="location-results" class="location-results"></div>
+          <div class="location-tools">
+            <button id="use-current-location" class="secondary" type="button">使用目前位置</button
+            ><button id="pick-location" class="secondary" type="button">在地圖點選</button>
+          </div>
+          <form id="location-form">
+            <div class="location-coordinate-grid">
+              <div>
+                <label for="location-lat">緯度</label
+                ><input id="location-lat" type="number" step="any" min="-90" max="90" required />
+              </div>
+              <div>
+                <label for="location-lng">經度</label
+                ><input id="location-lng" type="number" step="any" min="-180" max="180" required />
+              </div>
+            </div>
+            <p class="route-footnote">這裡的位置只用於本次路線，不會修改訂單的收件地址。</p>
+            <div class="dialog-actions">
+              <button class="primary" type="submit">使用這個位置</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+    </div>
+  </body>
+</html>

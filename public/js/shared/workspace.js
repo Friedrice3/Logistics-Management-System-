@@ -23,6 +23,10 @@ const sidebarMarkup = `
               </svg>
               <span>訂單管理</span>
             </a>
+            <a class="nav-item" href="/routes" data-page="routes" data-driver-only hidden>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
+              <span>配送路線</span>
+            </a>
             <a class="nav-item" href="/drivers" data-page="drivers" data-admin-only hidden>
               <svg
                 class="icon"
@@ -196,6 +200,9 @@ function renderWorkspaceUser(user) {
   document.getElementById('sidebar').classList.toggle('has-admin-links', user.role === 3);
   for (const link of document.querySelectorAll('[data-admin-only]')) {
     link.hidden = user.role !== 3;
+  }
+  for (const link of document.querySelectorAll('[data-driver-only]')) {
+    link.hidden = user.role !== 2;
   }
   if (!workspaceReady) {
     workspaceReady = true;

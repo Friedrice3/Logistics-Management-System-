@@ -2,6 +2,7 @@ import express from 'express';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword, tokenHash } from './auth.js';
+import { createDeliveryRouter } from './delivery-routes.js';
 import { createOrderRouter } from './order-routes.js';
 import { createPasswordResetRouter } from './password-reset.js';
 import {
@@ -27,6 +28,7 @@ const PAGE_FILES = {
   '/login': 'login.html',
   '/register': 'register.html',
   '/orders': 'orders.html',
+  '/routes': 'routes.html',
   '/profile': 'profile.html',
   '/password': 'password.html',
   '/drivers': 'drivers.html',
@@ -132,6 +134,8 @@ export function createApp({
   now = Date.now,
   logger = console,
   mailer = null,
+  deliveryPlanner,
+  locationGeocoder,
 }) {
   const app = express();
   const cookieOptions = {
@@ -149,6 +153,13 @@ export function createApp({
       'Content-Security-Policy':
         "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'",
     });
+
+    if (request.path === '/routes') {
+      response.set(
+        'Content-Security-Policy',
+        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https://services.arcgisonline.com; frame-ancestors 'none'; form-action 'self'",
+      );
+    }
 
     if (request.path.startsWith('/api/')) {
       response.set('Cache-Control', 'no-store');
@@ -253,6 +264,15 @@ export function createApp({
   });
 
   app.use('/api/orders', createOrderRouter({ database, requireUser }));
+  app.use(
+    '/api/delivery',
+    createDeliveryRouter({
+      database,
+      requireUser,
+      planner: deliveryPlanner,
+      geocoder: locationGeocoder,
+    }),
+  );
 
   function requireAdmin(request, response, next) {
     // Always check the current database-backed session, never a submitted role.
@@ -305,6 +325,13 @@ export function createApp({
   // Only frontend folders are public; server code, .env and certs stay private.
   app.get('/drivers/new', (request, response) => response.redirect('/drivers'));
 
+  app.use(
+    '/vendor/leaflet',
+    express.static(fileURLToPath(new URL('../node_modules/leaflet/dist/', import.meta.url)), {
+      index: false,
+      dotfiles: 'deny',
+    }),
+  );
   app.use('/css', express.static(publicRoot + '/css', { index: false, dotfiles: 'deny' }));
   app.use('/js', express.static(publicRoot + '/js', { index: false, dotfiles: 'deny' }));
 
