@@ -8,12 +8,15 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "db:init": "node --env-file=.env scripts/setup.js",
+    "db:password-reset:up": "node --env-file=.env scripts/migrate-password-reset.js up",
+    "db:password-reset:down": "node --env-file=.env scripts/migrate-password-reset.js down",
     "test": "node --test tests/*.test.js",
     "format": "prettier --write \"public/**/*.{html,css,js}\" \"src/**/*.js\" \"scripts/**/*.js\" \"tests/**/*.js\" package.json .prettierrc.json",
     "format:check": "prettier --check \"public/**/*.{html,css,js}\" \"src/**/*.js\" \"scripts/**/*.js\" \"tests/**/*.js\" package.json .prettierrc.json"
   },
   "dependencies": {
     "express": "^5.1.0",
+    "nodemailer": "^10.6.2",
     "pg": "^8.16.3"
   },
   "devDependencies": {

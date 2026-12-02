@@ -184,3 +184,16 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
 ```
 
 本機 PostgreSQL 測試帳戶需要能建立 schema，且有 `anon`／`authenticated` 角色供現有建表 SQL 撤銷權限。測試涵蓋三角色權限、地址歸屬、完整狀態流程、尺寸換算、交易回滾，以及 9 張訂單時同時派單只能再成功 1 張。
+
+
+## 郵件重設密碼
+
+現有資料庫先執行 `npm run db:password-reset:up`，為 `lms2.passwords` 加入兩個可空欄位 `reset_token_hash` 和 `reset_expires_at`。
+
+在本機 `.env` 設定 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS` 和 `APP_BASE_URL`，欄位範本見 `.env.example`。Gmail SMTP 使用 `smtp.gmail.com`、465 埠及應用程式密碼。`APP_BASE_URL` 填寫實際運行的網站網址，上線時使用 HTTPS。
+
+登入頁的「忘記密碼？」會前往 `/forgot-password`。重設郵件寄到帳戶資料中的電郵，Customer、Driver 和 Admin 共用此功能。連結有效 15 分鐘，同帳戶 60 秒內的重複申請會共用已有連結，每個來源 IP 每 15 分鐘最多接受 5 次申請。
+
+成功重設後，原有 Session 失效，使用者需重新登入。更改個人資料或使用已登入的改密功能，也會清除待用的重設連結。
+
+資料庫回滾指令為 `npm run db:password-reset:down`。先停止網站服務，再撤回資料庫欄位及切回舊版程式。這會撤回密碼重設功能，已完成的帳戶改密操作需另外處理。
