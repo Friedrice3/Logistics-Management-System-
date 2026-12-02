@@ -1,3 +1,41 @@
+.orders-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 24px;
+}
+
+.driver-order-counts {
+  display: flex;
+  flex-shrink: 0;
+  gap: 28px;
+  padding: 16px 24px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--soft-green);
+}
+
+.driver-order-counts > div + div {
+  padding-left: 28px;
+  border-left: 1px solid var(--line);
+}
+
+.driver-order-counts dt {
+  margin-bottom: 6px;
+  color: var(--green-dark);
+  font-size: 13px;
+}
+
+.driver-order-counts dd {
+  margin: 0;
+  color: var(--green);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
 .order-actions,
 .order-pagination,
 .customer-lookup {
@@ -166,6 +204,26 @@
 #order-address-fields > .form-grid {
   margin-top: 20px;
 }
+@media (max-width: 640px) {
+  .orders-page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .driver-order-counts {
+    width: 100%;
+  }
+
+  .driver-order-counts > div {
+    flex: 1;
+  }
+
+  .driver-order-counts dd {
+    font-size: 26px;
+  }
+}
+
 @media (max-width: 480px) {
   .panel-heading {
     align-items: flex-start;

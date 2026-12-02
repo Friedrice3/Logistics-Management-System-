@@ -1,5 +1,6 @@
 import { createApp } from './application.js';
 import { createDatabasePool } from './db.js';
+import { createMailer } from './mailer.js';
 
 let pool;
 
@@ -21,9 +22,19 @@ try {
   if (!rows[0].present) {
     throw new Error('please check database version and apply the latest migrations.');
   }
+  const resetColumns = await pool.query(`
+    SELECT count(*)::integer AS count FROM information_schema.columns
+    WHERE table_schema = 'lms2' AND table_name = 'passwords'
+      AND column_name IN ('reset_token_hash', 'reset_expires_at')
+  `);
+  if (resetColumns.rows[0].count !== 2) {
+    throw new Error('Run npm run db:password-reset:up before starting this version.');
+  }
+
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',
+    mailer: createMailer(),
   });
 
   const server = app.listen(port, '127.0.0.1', (error) => {

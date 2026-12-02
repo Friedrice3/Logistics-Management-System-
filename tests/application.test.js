@@ -62,6 +62,9 @@ function createTestDatabase() {
           if (sql === 'BEGIN') {
             pendingSessions = new Map(database.sessions);
             database.transactions.push('BEGIN');
+          } else if (sql.startsWith('SELECT pwd FROM lms2.passwords')) {
+            const user = database.users.find((entry) => entry.uid === parameters[0]);
+            return { rows: user ? [{ pwd: user.pwd }] : [], rowCount: user ? 1 : 0 };
           } else if (sql.startsWith('DELETE FROM lms2.sessions')) {
             for (const [hash, session] of pendingSessions) {
               if (session.expiresAt <= Date.now() || hash === parameters[0]) {

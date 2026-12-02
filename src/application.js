@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword, verifyPassword, tokenHash } from './auth.js';
 import { createOrderRouter } from './order-routes.js';
+import { createPasswordResetRouter } from './password-reset.js';
 import {
   ACCOUNT_QUERY,
   USER_COLUMNS,
@@ -29,6 +30,8 @@ const PAGE_FILES = {
   '/profile': 'profile.html',
   '/password': 'password.html',
   '/drivers': 'drivers.html',
+  '/forgot-password': 'forgot-password.html',
+  '/reset-password': 'reset-password.html',
 };
 
 // Unknown accounts still perform password hashing to avoid a fast-path response.
@@ -88,11 +91,21 @@ function loginLimiter(now) {
   };
 }
 
-async function replaceSession(database, uid, previousToken, newToken) {
+async function replaceSession(database, uid, previousToken, newToken, verifiedPasswordHash) {
   const client = await database.connect();
 
   try {
     await client.query('BEGIN');
+    const password = await client.query(
+      'SELECT pwd FROM lms2.passwords WHERE uid = $1 FOR UPDATE',
+      [uid],
+    );
+    if (password.rows[0]?.pwd !== verifiedPasswordHash) {
+      throw Object.assign(new Error('Password changed during login'), {
+        status: 401,
+        publicMessage: '密碼已更新，請使用新密碼登入。',
+      });
+    }
     await client.query('DELETE FROM lms2.sessions WHERE expiretime <= now() OR tokenhash = $1', [
       previousToken ? tokenHash(previousToken) : null,
     ]);
@@ -113,7 +126,13 @@ async function replaceSession(database, uid, previousToken, newToken) {
 }
 
 // The database is injected so HTTP behavior can be tested without writing to Supabase.
-export function createApp({ database, secureCookies = false, now = Date.now, logger = console }) {
+export function createApp({
+  database,
+  secureCookies = false,
+  now = Date.now,
+  logger = console,
+  mailer = null,
+}) {
   const app = express();
   const cookieOptions = {
     httpOnly: true,
@@ -133,6 +152,9 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
 
     if (request.path.startsWith('/api/')) {
       response.set('Cache-Control', 'no-store');
+    }
+    if (request.path === '/reset-password' || request.path === '/api/reset-password') {
+      response.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
     }
 
     next();
@@ -159,6 +181,7 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
   });
 
   app.use(express.json({ limit: '8kb' }));
+  app.use('/api', createPasswordResetRouter({ database, mailer, now, logger }));
 
   app.post('/api/login', loginLimiter(now), async (request, response) => {
     const { username, password } = request.body || {};
@@ -186,7 +209,7 @@ export function createApp({ database, secureCookies = false, now = Date.now, log
     }
 
     const token = randomBytes(32).toString('hex');
-    await replaceSession(database, user.uid, getSessionToken(request), token);
+    await replaceSession(database, user.uid, getSessionToken(request), token, user.pwd);
 
     response.cookie(COOKIE_NAME, token, {
       ...cookieOptions,

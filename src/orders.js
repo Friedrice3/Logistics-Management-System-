@@ -97,12 +97,26 @@ export async function listOrders(database, user, query = {}) {
      ${where} ORDER BY o.cdate DESC, o.oid DESC LIMIT ${limit} OFFSET ${offset}`,
     parameters,
   );
-  return {
+  const response = {
     orders: result.rows.map((row) => publicOrder(row, user.role)),
     total,
     page,
     pageSize: search.pageSize,
   };
+  if (user.role === 2) {
+    // These totals cover all of this driver's orders, regardless of search or page.
+    const counts = await database.query(
+      `SELECT count(*) FILTER (WHERE status = 2)::integer AS assigned,
+       count(*) FILTER (WHERE status = 3)::integer AS out_for_delivery
+       FROM lms2.orders WHERE duid = $1`,
+      [user.uid],
+    );
+    response.driverCounts = {
+      assigned: counts.rows[0].assigned,
+      outForDelivery: counts.rows[0].out_for_delivery,
+    };
+  }
+  return response;
 }
 
 export async function findCustomers(database, query) {

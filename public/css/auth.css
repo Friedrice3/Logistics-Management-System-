@@ -106,6 +106,18 @@
   max-width: 560px;
 }
 
+.recovery-card {
+  max-width: 400px;
+}
+
+.recovery-card .error:empty {
+  display: none;
+}
+
+.recovery-card form > .primary {
+  margin-top: 20px;
+}
+
 .account-help a,
 .small-text a {
   color: var(--green);
@@ -141,5 +153,13 @@
 
   .login-panel {
     padding: 36px 25px;
+  }
+
+  .recovery-layout .intro {
+    padding: 96px 25px 24px;
+  }
+
+  .recovery-layout .intro h1 {
+    font-size: 30px;
   }
 }

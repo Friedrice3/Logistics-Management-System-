@@ -2,6 +2,12 @@ import { openDrawer } from '../shared/drawers.js';
 
 export const statusLabels = { 1: '已建立', 2: '已指派', 3: '配送中', 4: '已送達' };
 export const deliveryLabels = { 1: '步兵', 2: '電單車', 3: '私家車' };
+
+export function renderDriverCounts(counts) {
+  document.getElementById('driver-assigned-count').textContent = counts?.assigned ?? '—';
+  document.getElementById('driver-delivery-count').textContent = counts?.outForDelivery ?? '—';
+}
+
 export function formatDate(value) {
   return value
     ? new Date(value).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong' })

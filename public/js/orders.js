@@ -1,7 +1,7 @@
 import { request } from './shared/api.js';
 import { initWorkspace, redirectToLogin, roleDetails, showFeedback } from './shared/workspace.js';
 import { initOrderForms } from './orders/forms.js';
-import { renderOrders, showOrderDetails } from './orders/view.js';
+import { renderOrders, renderDriverCounts, showOrderDetails } from './orders/view.js';
 
 const get = (id) => document.getElementById(id);
 const feedback = get('order-feedback');
@@ -37,6 +37,7 @@ async function loadOrders() {
     if (requestRevision !== revision) return;
     ordersById = new Map(data.orders.map((order) => [order.id, order]));
     renderOrders(data.orders, currentUser.role);
+    renderDriverCounts(data.driverCounts);
     page = data.page;
     lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
     get('orders-table-wrap').hidden = data.orders.length === 0;
@@ -52,7 +53,10 @@ async function loadOrders() {
     get('order-page').textContent = `${page} / ${lastPage}`;
     get('order-pagination').hidden = false;
   } catch (error) {
-    if (requestRevision === revision) onError(error);
+    if (requestRevision === revision) {
+      renderDriverCounts();
+      onError(error);
+    }
   } finally {
     if (requestRevision === revision) {
       loading = false;
@@ -173,9 +177,11 @@ await initWorkspace('orders', {
     const changed = currentUser?.id !== user.id || currentUser?.role !== user.role;
     currentUser = user;
     forms.setRole(user.role);
+    get('driver-order-counts').hidden = user.role !== 2;
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {
+      renderDriverCounts();
       const options = [
         ['orderId', '訂單號'],
         ...(user.role === 3

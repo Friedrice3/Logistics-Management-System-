@@ -28,7 +28,9 @@ CREATE TABLE lms2.passwords (
   uid varchar(19) PRIMARY KEY
     CHECK (uid ~ '^[CAS][0-9]+$'),
   pwd text NOT NULL,
-  version timestamptz DEFAULT now()
+  version timestamptz DEFAULT now(),
+  reset_token_hash text,
+  reset_expires_at timestamptz
 );
 
 -- Deferred foreign keys allow an account and its password to be inserted

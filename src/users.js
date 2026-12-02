@@ -179,26 +179,41 @@ export async function updateProfile(database, user, profile) {
   }
 
   // Identifiers come only from this fixed mapping of the authenticated role.
-  const result = await database.query(
-    `UPDATE ${account.table}
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT uid FROM lms2.passwords WHERE uid = $1 FOR UPDATE', [user.uid]);
+    const result = await client.query(
+      `UPDATE ${account.table}
      SET ${account.nameColumn} = $1, fname = $2, lname = $3, email = $4, phone = $5, location = $6
      WHERE uid = $7
      RETURNING uid, ${account.nameColumn} AS uname, fname, lname, email, phone, location,
        ${Number(user.role)} AS role`,
-    [
-      profile.username,
-      profile.familyName,
-      profile.givenName,
-      profile.email,
-      profile.phone,
-      profile.location || null,
-      user.uid,
-    ],
-  );
-  if (!result.rowCount) {
-    throw validationError('登入已過期，請重新登入。', 401);
+      [
+        profile.username,
+        profile.familyName,
+        profile.givenName,
+        profile.email,
+        profile.phone,
+        profile.location || null,
+        user.uid,
+      ],
+    );
+    if (!result.rowCount) {
+      throw validationError('登入已過期，請重新登入。', 401);
+    }
+    await client.query(
+      'UPDATE lms2.passwords SET reset_token_hash = NULL, reset_expires_at = NULL WHERE uid = $1',
+      [user.uid],
+    );
+    await client.query('COMMIT');
+    return publicUser(result.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
-  return publicUser(result.rows[0]);
 }
 
 export async function changePassword(database, uid, currentPassword, newPassword) {
@@ -225,10 +240,10 @@ export async function changePassword(database, uid, currentPassword, newPassword
       throw validationError('目前密碼不正確。');
     }
 
-    await client.query('UPDATE lms2.passwords SET pwd = $1, version = now() WHERE uid = $2', [
-      await hashPassword(newPassword),
-      uid,
-    ]);
+    await client.query(
+      'UPDATE lms2.passwords SET pwd = $1, version = now(), reset_token_hash = NULL, reset_expires_at = NULL WHERE uid = $2',
+      [await hashPassword(newPassword), uid],
+    );
     // Changing a password invalidates all sessions, including this browser.
     await client.query('DELETE FROM lms2.sessions WHERE uid = $1', [uid]);
     await client.query('COMMIT');
