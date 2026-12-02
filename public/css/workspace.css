@@ -408,21 +408,6 @@
 .driver-details-button:hover {
   background: var(--soft-green);
 }
-.driver-dialog {
-  width: min(760px, calc(100% - 32px));
-  max-height: calc(100dvh - 32px);
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  color: var(--ink);
-  background: var(--surface);
-  box-shadow: 0 12px 48px #0002;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.driver-dialog::backdrop {
-  background: #182d2a80;
-}
 .dialog-header {
   display: flex;
   padding: 16px 24px;
@@ -456,14 +441,6 @@
 .dialog-actions {
   justify-content: flex-end;
   margin-top: 24px;
-}
-.driver-details-form input,
-.driver-details-form textarea {
-  background: var(--background);
-}
-.driver-details-form textarea {
-  resize: vertical;
-  min-height: 88px;
 }
 @media (max-width: 480px) {
   .driver-actions {

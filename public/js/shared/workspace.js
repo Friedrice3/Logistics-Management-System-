@@ -1,4 +1,5 @@
 import { ApiError, request } from './api.js';
+import { initDrawers } from './drawers.js';
 
 const sidebarMarkup = `
         <div class="brand" aria-label="Parcel">
@@ -245,6 +246,7 @@ function handleSessionError(error) {
 }
 
 export async function initWorkspace(page, options = {}) {
+  initDrawers();
   onUserChanged = options.onUserChanged || (() => {});
   document.getElementById('sidebar').innerHTML = sidebarMarkup;
 
