@@ -1,5 +1,6 @@
 import { request } from './shared/api.js';
 import { initWorkspace, redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
+import { openDrawer } from './shared/drawers.js';
 
 const deliveryLabels = { 1: '步兵', 2: '電單車', 3: '私家車' };
 const panel = document.getElementById('drivers-panel');
@@ -118,7 +119,7 @@ openCreate.addEventListener('click', () => {
   form.reset();
   confirmation.setCustomValidity('');
   showFeedback(formFeedback, '');
-  createDialog.showModal();
+  openDrawer(createDialog);
   document.getElementById('driver-username').focus();
 });
 
@@ -158,9 +159,9 @@ tableBody.addEventListener('click', (event) => {
     location: driver.location,
   };
   for (const [field, value] of Object.entries(fields)) {
-    document.getElementById('driver-detail-' + field).value = value || '未提供';
+    document.getElementById('driver-detail-' + field).textContent = value || '未提供';
   }
-  detailsDialog.showModal();
+  openDrawer(detailsDialog);
 });
 
 for (const input of form.querySelectorAll('input[type="password"]')) {

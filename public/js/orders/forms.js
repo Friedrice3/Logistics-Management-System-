@@ -1,5 +1,6 @@
 import { request } from '../shared/api.js';
 import { setFormBusy, showFeedback } from '../shared/workspace.js';
+import { openDrawer } from '../shared/drawers.js';
 import { deliveryLabels } from './view.js';
 
 const get = (id) => document.getElementById(id);
@@ -88,7 +89,7 @@ export function initOrderForms({ onSaved, onError }) {
     find.disabled = false;
     find.textContent = '查找客戶';
     resetAddresses();
-    create.showModal();
+    openDrawer(create);
     get('order-customer-query').focus();
   });
   async function findCustomers() {
@@ -247,7 +248,7 @@ export function initOrderForms({ onSaved, onError }) {
       get('order-assign-summary').textContent = `訂單 ${order.id} · ${order.address}`;
       get('order-driver').replaceChildren(option('', '正在載入…'));
       assignSubmit.disabled = true;
-      assign.showModal();
+      openDrawer(assign);
       try {
         const { drivers } = await request('/api/orders/available-drivers');
         if (revision !== assignRevision || !assign.open) return;

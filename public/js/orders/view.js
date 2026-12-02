@@ -1,3 +1,5 @@
+import { openDrawer } from '../shared/drawers.js';
+
 export const statusLabels = { 1: '已建立', 2: '已指派', 3: '配送中', 4: '已送達' };
 export const deliveryLabels = { 1: '步兵', 2: '電單車', 3: '私家車' };
 export function formatDate(value) {
@@ -84,41 +86,52 @@ export function renderOrders(orders, role) {
 }
 
 export function showOrderDetails(order) {
-  const fields = [
-    ['訂單號', order.id],
-    ['狀態', statusLabels[order.status]],
-    ['客戶 UID', order.customerId],
-    ['客戶登入名稱', order.customerName],
-    ['收件人姓名', order.recipientName],
-    ['收件電話', order.phone],
-    ['收件地址', order.address, true],
-    ['地址類型', order.addressType === 1 ? '住宅地址' : '驛站地址'],
-    ['郵政編碼', order.postalCode || '未提供'],
-    ['送貨員', driverLabel(order)],
-    ['包裹名稱', order.package.name],
-    ['包裹類型', order.package.type === 1 ? '普通包裹' : '生鮮包裹'],
-    ['重量（kg）', order.package.weightKg],
-    ['長度（cm）', order.package.lengthCm],
-    ['寬度（cm）', order.package.widthCm],
-    ['高度（cm）', order.package.heightCm],
-    ['建立時間', formatDate(order.createdAt)],
-    ['最後更新', formatDate(order.updatedAt)],
-  ];
-  const container = document.getElementById('order-detail-fields');
-  container.replaceChildren(
-    ...fields.map(([label, value, wide], index) => {
-      const field = document.createElement('div');
-      field.className = 'field' + (wide ? ' full-width' : '');
-      const caption = document.createElement('label');
-      caption.htmlFor = 'order-detail-' + index;
-      caption.textContent = label;
-      const input = document.createElement(wide ? 'textarea' : 'input');
-      input.id = caption.htmlFor;
-      input.readOnly = true;
-      input.value = value;
-      field.append(caption, input);
-      return field;
-    }),
-  );
-  document.getElementById('order-details-dialog').showModal();
+  const groups = {
+    overview: [
+      ['訂單號', order.id],
+      ['狀態', statusLabels[order.status]],
+      ['送貨員', driverLabel(order), true],
+      ['客戶 UID', order.customerId],
+      ['客戶登入名稱', order.customerName],
+      ['建立時間', formatDate(order.createdAt)],
+      ['最後更新', formatDate(order.updatedAt)],
+    ],
+    recipient: [
+      ['收件人姓名', order.recipientName],
+      ['收件電話', order.phone],
+      ['收件地址', order.address, true],
+      ['地址類型', order.addressType === 1 ? '住宅地址' : '驛站地址'],
+      ['郵政編碼', order.postalCode || '未提供'],
+    ],
+    package: [
+      ['包裹名稱', order.package.name, true],
+      ['包裹類型', order.package.type === 1 ? '普通包裹' : '生鮮包裹'],
+      ['重量（kg）', order.package.weightKg],
+      ['長度（cm）', order.package.lengthCm],
+      ['寬度（cm）', order.package.widthCm],
+      ['高度（cm）', order.package.heightCm],
+    ],
+  };
+  for (const [name, fields] of Object.entries(groups)) {
+    document.getElementById('order-detail-' + name).replaceChildren(
+      ...fields.map(([label, value, wide]) => {
+        const field = document.createElement('div');
+        field.className = 'detail-field' + (wide ? ' full-width' : '');
+        const caption = document.createElement('dt');
+        caption.textContent = label;
+        const content = document.createElement('dd');
+        content.textContent = value ?? '未提供';
+        field.append(caption, content);
+        return field;
+      }),
+    );
+  }
+  for (const step of document.querySelectorAll('#order-detail-progress li')) {
+    const status = Number(step.dataset.orderStatus);
+    step.classList.toggle('is-complete', status < order.status);
+    if (status === order.status) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  }
+  document.getElementById('order-details-heading').textContent = `訂單 #${order.id}`;
+  openDrawer(document.getElementById('order-details-dialog'));
 }

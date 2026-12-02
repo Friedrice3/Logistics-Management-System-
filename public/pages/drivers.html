@@ -7,6 +7,7 @@
     <title>送貨員名單 · Parcel</title>
     <link rel="stylesheet" href="/css/base.css" />
     <link rel="stylesheet" href="/css/workspace.css" />
+    <link rel="stylesheet" href="/css/drawers.css" />
     <script type="module" src="/js/drivers.js"></script>
   </head>
   <body>
@@ -81,210 +82,258 @@
       </main>
       <dialog
         id="driver-create-dialog"
-        class="driver-dialog"
+        class="driver-dialog drawer drawer-form"
         aria-labelledby="driver-create-heading"
       >
         <div class="dialog-header">
-          <h2 id="driver-create-heading">新增送貨員</h2>
+          <div>
+            <h2 id="driver-create-heading">新增送貨員</h2>
+            <p class="drawer-description">建立後，請將登入名稱和初始密碼交給送貨員。</p>
+          </div>
           <button
             type="button"
             class="dialog-close"
             data-close-dialog="driver-create-dialog"
-            aria-label="關閉新增送貨員視窗"
+            aria-label="關閉新增送貨員抽屜"
           >
-            <svg
-              class="icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              aria-hidden="true"
-            >
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            ✕
           </button>
         </div>
-        <div class="dialog-body">
-          <p class="muted">建立後，請將登入名稱和初始密碼交給送貨員。</p>
-          <form id="driver-create-form" autocomplete="off">
+        <form id="driver-create-form" class="drawer-layout" autocomplete="off">
+          <div class="dialog-body">
             <p id="driver-create-feedback" class="error" role="status" tabindex="-1"></p>
-            <div class="form-grid">
-              <div class="field full-width">
-                <label for="driver-username">登入名稱</label>
-                <input
-                  id="driver-username"
-                  name="username"
-                  maxlength="20"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  required
-                  aria-describedby="driver-name-help driver-create-feedback"
-                />
-                <small id="driver-name-help" class="field-help"
-                  >最多 20 字，名稱不可重複；登入時不分大小寫。</small
-                >
-              </div>
-              <div class="field">
-                <label for="driver-family-name">姓氏</label>
-                <input id="driver-family-name" name="familyName" maxlength="10" required />
-              </div>
-              <div class="field">
-                <label for="driver-given-name">名字</label>
-                <input id="driver-given-name" name="givenName" maxlength="20" required />
-              </div>
-              <div class="field">
-                <label for="driver-email">電郵地址</label>
-                <input
-                  id="driver-email"
-                  name="email"
-                  type="email"
-                  maxlength="100"
-                  required
-                  aria-describedby="driver-create-feedback"
-                />
-              </div>
-              <div class="field">
-                <label for="driver-phone">電話</label>
-                <input id="driver-phone" name="phone" type="tel" maxlength="18" required />
-              </div>
-              <div class="field full-width">
-                <label for="driver-location">通訊地址 <span class="optional">選填</span></label>
-                <input id="driver-location" name="location" maxlength="100" />
-              </div>
-              <div class="field full-width">
-                <label for="driver-delivery-way">派件方式</label>
-                <select id="driver-delivery-way" name="deliveryWay" required>
-                  <option value="1" selected>步兵</option>
-                  <option value="2">電單車</option>
-                  <option value="3">私家車</option>
-                </select>
-              </div>
-              <div class="field full-width">
-                <label for="driver-birth-date">生日 <span class="optional">選填</span></label>
-                <input id="driver-birth-date" name="birthDate" type="date" />
-              </div>
-              <div class="field">
-                <label for="driver-password">初始密碼</label>
-                <input
-                  id="driver-password"
-                  name="password"
-                  type="password"
-                  autocomplete="new-password"
-                  minlength="12"
-                  maxlength="256"
-                  required
-                  aria-describedby="driver-password-help"
-                />
-              </div>
-              <div class="field">
-                <label for="driver-confirm-password">確認初始密碼</label>
-                <input
-                  id="driver-confirm-password"
-                  name="confirmPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  minlength="12"
-                  maxlength="256"
-                  required
-                />
-              </div>
+            <div class="drawer-columns">
+              <fieldset class="drawer-section">
+                <legend>帳戶與派件設定</legend>
+                <div class="field full-width">
+                  <label for="driver-username">登入名稱</label>
+                  <input
+                    id="driver-username"
+                    name="username"
+                    maxlength="20"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    required
+                    aria-describedby="driver-name-help driver-create-feedback"
+                  />
+                  <small id="driver-name-help" class="field-help"
+                    >最多 20 字，名稱不可重複；登入時不分大小寫。</small
+                  >
+                </div>
+                <div class="field">
+                  <label for="driver-password">初始密碼</label>
+                  <input
+                    id="driver-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="12"
+                    maxlength="256"
+                    required
+                    aria-describedby="driver-password-help"
+                  />
+                  <small id="driver-password-help" class="field-help"
+                    >初始密碼須為 12 至 256 字元。</small
+                  >
+                </div>
+                <div class="field">
+                  <label for="driver-confirm-password">確認初始密碼</label>
+                  <input
+                    id="driver-confirm-password"
+                    name="confirmPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="12"
+                    maxlength="256"
+                    required
+                  />
+                </div>
+                <div class="field full-width">
+                  <label for="driver-delivery-way">派件方式</label>
+                  <select id="driver-delivery-way" name="deliveryWay" required>
+                    <option value="1" selected>步兵</option>
+                    <option value="2">電單車</option>
+                    <option value="3">私家車</option>
+                  </select>
+                </div>
+              </fieldset>
+              <fieldset class="drawer-section">
+                <legend>個人與聯絡資料</legend>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="driver-family-name">姓氏</label>
+                    <input id="driver-family-name" name="familyName" maxlength="10" required />
+                  </div>
+                  <div class="field">
+                    <label for="driver-given-name">名字</label>
+                    <input id="driver-given-name" name="givenName" maxlength="20" required />
+                  </div>
+                  <div class="field">
+                    <label for="driver-email">電郵地址</label>
+                    <input
+                      id="driver-email"
+                      name="email"
+                      type="email"
+                      maxlength="100"
+                      required
+                      aria-describedby="driver-create-feedback"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="driver-phone">電話</label>
+                    <input id="driver-phone" name="phone" type="tel" maxlength="18" required />
+                  </div>
+                  <div class="field full-width">
+                    <label for="driver-birth-date">生日 <span class="optional">選填</span></label>
+                    <input id="driver-birth-date" name="birthDate" type="date" />
+                  </div>
+                  <div class="field full-width">
+                    <label for="driver-location">通訊地址 <span class="optional">選填</span></label>
+                    <input id="driver-location" name="location" maxlength="100" />
+                  </div>
+                </div>
+              </fieldset>
             </div>
-            <small id="driver-password-help" class="field-help"
-              >初始密碼須為 12 至 256 字元。</small
-            >
-            <div class="dialog-actions">
-              <button type="button" class="secondary" data-close-dialog="driver-create-dialog">
-                取消</button
-              ><button id="driver-create-submit" class="primary" type="submit">
-                建立送貨員帳戶
-              </button>
-            </div>
-          </form>
-        </div>
+          </div>
+          <div class="dialog-actions">
+            <button class="secondary" type="button" data-close-dialog="driver-create-dialog">
+              取消</button
+            ><button id="driver-create-submit" class="primary" type="submit">建立送貨員帳戶</button>
+          </div>
+        </form>
       </dialog>
       <dialog
         id="driver-details-dialog"
-        class="driver-dialog"
+        class="driver-dialog drawer drawer-details"
         aria-labelledby="driver-details-heading"
       >
         <div class="dialog-header">
-          <h2 id="driver-details-heading">送貨員詳細資料</h2>
+          <div>
+            <h2 id="driver-details-heading">送貨員詳細資料</h2>
+            <p class="drawer-description">按分頁查看配送狀況、個人及聯絡資料。</p>
+          </div>
           <button
             type="button"
             class="dialog-close"
             data-close-dialog="driver-details-dialog"
-            aria-label="關閉詳細資料視窗"
+            aria-label="關閉送貨員詳細資料抽屜"
           >
-            <svg
-              class="icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.7"
-              aria-hidden="true"
-            >
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            ✕
           </button>
         </div>
-        <div class="dialog-body">
-          <form id="driver-details-form" class="driver-details-form">
-            <div class="form-grid">
-              <div class="field">
-                <label for="driver-detail-uid">UID</label><input id="driver-detail-uid" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-name">登入名稱</label
-                ><input id="driver-detail-name" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-family-name">姓氏</label
-                ><input id="driver-detail-family-name" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-given-name">名字</label
-                ><input id="driver-detail-given-name" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-email">電郵地址</label
-                ><input id="driver-detail-email" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-phone">電話</label
-                ><input id="driver-detail-phone" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-delivery-way">派件方式</label
-                ><input id="driver-detail-delivery-way" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-birth-date">生日</label
-                ><input id="driver-detail-birth-date" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-active-orders">目前接單數</label
-                ><input id="driver-detail-active-orders" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-availability">可用狀態</label
-                ><input id="driver-detail-availability" readonly />
-              </div>
-              <div class="field">
-                <label for="driver-detail-created-at">帳戶建立日期</label
-                ><input id="driver-detail-created-at" readonly />
-              </div>
-              <div class="field full-width">
-                <label for="driver-detail-location">通訊地址</label
-                ><textarea id="driver-detail-location" rows="3" readonly></textarea>
-              </div>
-            </div>
-            <div class="dialog-actions">
-              <button type="button" class="secondary" data-close-dialog="driver-details-dialog">
-                關閉
-              </button>
-            </div>
-          </form>
+        <div class="drawer-tabs" role="tablist" aria-label="詳情分頁">
+          <button
+            id="driver-details-tab-0"
+            type="button"
+            role="tab"
+            aria-controls="driver-details-panel-0"
+            aria-selected="true"
+            tabindex="0"
+          >
+            配送狀況</button
+          ><button
+            id="driver-details-tab-1"
+            type="button"
+            role="tab"
+            aria-controls="driver-details-panel-1"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            個人資料</button
+          ><button
+            id="driver-details-tab-2"
+            type="button"
+            role="tab"
+            aria-controls="driver-details-panel-2"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            聯絡資料
+          </button>
         </div>
+        <form id="driver-details-form" class="drawer-layout">
+          <div class="dialog-body">
+            <section
+              id="driver-details-panel-0"
+              role="tabpanel"
+              aria-labelledby="driver-details-tab-0"
+            >
+              <dl class="detail-fields">
+                <div class="detail-field">
+                  <dt>UID</dt>
+                  <dd id="driver-detail-uid"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>派件方式</dt>
+                  <dd id="driver-detail-delivery-way"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>目前接單數</dt>
+                  <dd id="driver-detail-active-orders"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>可用狀態</dt>
+                  <dd id="driver-detail-availability"></dd>
+                </div>
+                <div class="detail-field full-width">
+                  <dt>帳戶建立日期</dt>
+                  <dd id="driver-detail-created-at"></dd>
+                </div>
+              </dl>
+            </section>
+            <section
+              id="driver-details-panel-1"
+              role="tabpanel"
+              aria-labelledby="driver-details-tab-1"
+              hidden
+            >
+              <dl class="detail-fields">
+                <div class="detail-field">
+                  <dt>登入名稱</dt>
+                  <dd id="driver-detail-name"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>姓氏</dt>
+                  <dd id="driver-detail-family-name"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>名字</dt>
+                  <dd id="driver-detail-given-name"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>生日</dt>
+                  <dd id="driver-detail-birth-date"></dd>
+                </div>
+              </dl>
+            </section>
+            <section
+              id="driver-details-panel-2"
+              role="tabpanel"
+              aria-labelledby="driver-details-tab-2"
+              hidden
+            >
+              <dl class="detail-fields">
+                <div class="detail-field full-width">
+                  <dt>電郵地址</dt>
+                  <dd id="driver-detail-email"></dd>
+                </div>
+                <div class="detail-field">
+                  <dt>電話</dt>
+                  <dd id="driver-detail-phone"></dd>
+                </div>
+                <div class="detail-field full-width">
+                  <dt>通訊地址</dt>
+                  <dd id="driver-detail-location"></dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+          <div class="dialog-actions">
+            <button class="secondary" type="button" data-close-dialog="driver-details-dialog">
+              關閉
+            </button>
+          </div>
+        </form>
       </dialog>
     </div>
     <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>
