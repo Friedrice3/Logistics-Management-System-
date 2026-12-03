@@ -196,6 +196,7 @@ await initWorkspace('orders', {
     currentUser = user;
     forms.setRole(user.role);
     get('driver-order-counts').hidden = user.role !== 2;
+    get('orders-plan-route').hidden = user.role !== 2;
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {

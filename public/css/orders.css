@@ -275,6 +275,12 @@
   }
 }
 
+.order-route-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 /* Centered order detail modal */
 .drawer.order-modal {
   inset: 0;
