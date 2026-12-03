@@ -30,6 +30,16 @@ try {
   if (resetColumns.rows[0].count !== 2) {
     throw new Error('Run npm run db:password-reset:up before starting this version.');
   }
+  const exceptionColumns = await pool.query(`
+    SELECT count(*)::integer AS count FROM information_schema.columns
+    WHERE table_schema = 'lms2' AND table_name = 'orders'
+      AND column_name IN (
+        'delivered_at', 'exception_reason', 'exception_note', 'exception_by'
+      )
+  `);
+  if (exceptionColumns.rows[0].count !== 4) {
+    throw new Error('Run npm run db:order-exceptions:up before starting this version.');
+  }
 
   const app = createApp({
     database: pool,

@@ -7,6 +7,9 @@ import {
   availableDrivers,
   assignOrder,
   advanceOrder,
+  reportOrderDamage,
+  requestOrderReturn,
+  resolveOrderException,
 } from './orders.js';
 
 export function createOrderRouter({ database, requireUser }) {
@@ -21,6 +24,18 @@ export function createOrderRouter({ database, requireUser }) {
   };
   const admin = requireRole(3);
   const driver = requireRole(2);
+  const customer = (request, response, next) => {
+    if (request.user.role !== 1) {
+      return response.status(403).json({ error: '只有客戶可以申請退件。' });
+    }
+    next();
+  };
+  const damageReporter = (request, response, next) => {
+    if (![2, 3].includes(request.user.role)) {
+      return response.status(403).json({ error: '只有送貨員或管理員可以回報包裹損壞。' });
+    }
+    next();
+  };
 
   router.get('/', async (req, res) => res.json(await listOrders(database, req.user, req.query)));
   router.post('/', admin, async (req, res) =>
@@ -43,6 +58,15 @@ export function createOrderRouter({ database, requireUser }) {
   );
   router.post('/:id/deliver', driver, async (req, res) =>
     res.json({ order: await advanceOrder(database, req.user, req.params.id, 'deliver') }),
+  );
+  router.post('/:id/damage', damageReporter, async (req, res) =>
+    res.json({ order: await reportOrderDamage(database, req.user, req.params.id, req.body) }),
+  );
+  router.post('/:id/return-request', customer, async (req, res) =>
+    res.json({ order: await requestOrderReturn(database, req.user, req.params.id, req.body) }),
+  );
+  router.post('/:id/resolve-exception', admin, async (req, res) =>
+    res.json({ order: await resolveOrderException(database, req.user, req.params.id, req.body) }),
   );
   return router;
 }

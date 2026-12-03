@@ -79,6 +79,9 @@
                   <option value="2">已指派</option>
                   <option value="3">配送中</option>
                   <option value="4">已送達</option>
+                  <option value="5">包裹損壞準備退貨</option>
+                  <option value="6">客戶申請退件</option>
+                  <option value="7">已退件</option>
                 </select>
               </div>
               <button id="order-search-submit" class="primary" type="submit">搜尋</button
@@ -307,93 +310,184 @@
         </form>
       </dialog>
       <dialog
-        id="order-details-dialog"
-        class="order-dialog drawer drawer-details"
-        aria-labelledby="order-details-heading"
+        id="order-exception-dialog"
+        class="order-dialog drawer drawer-form"
+        aria-labelledby="order-exception-heading"
       >
         <div class="dialog-header">
           <div>
-            <h2 id="order-details-heading">訂單詳細資料</h2>
-            <p class="drawer-description">按分頁查看配送、收件及包裹資料。</p>
+            <h2 id="order-exception-heading">訂單異常處理</h2>
+            <p id="order-exception-description" class="drawer-description"></p>
+          </div>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-order-dialog="order-exception-dialog"
+            aria-label="關閉訂單異常處理"
+          >
+            ✕
+          </button>
+        </div>
+        <form id="order-exception-form" class="drawer-layout" novalidate>
+          <div class="dialog-body">
+            <p id="order-exception-feedback" class="error" role="status" tabindex="-1"></p>
+            <fieldset class="drawer-section">
+              <legend id="order-exception-legend">原因</legend>
+              <p id="order-exception-summary" class="order-exception-summary"></p>
+              <p id="order-exception-hint" class="field-help" role="note"></p>
+              <label id="order-exception-label" for="order-exception-text">原因</label>
+              <textarea id="order-exception-text" rows="5" maxlength="300"></textarea>
+              <p class="field-help"><span id="order-exception-count">0</span> / 300</p>
+            </fieldset>
+          </div>
+          <div class="dialog-actions">
+            <button
+              class="secondary"
+              type="button"
+              data-close-order-dialog="order-exception-dialog"
+            >
+              取消</button
+            ><button id="order-exception-submit" class="primary" type="submit">確認</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog
+        id="order-details-dialog"
+        class="order-dialog drawer order-modal"
+        aria-labelledby="order-details-heading"
+        aria-describedby="order-details-description"
+      >
+        <div class="dialog-header order-modal-header">
+          <div class="order-modal-heading">
+            <div class="order-modal-title-row">
+              <h2 id="order-details-heading">訂單詳細資料</h2>
+              <span id="order-details-status" class="status-label order-status" hidden></span>
+            </div>
+            <p id="order-details-description" class="drawer-description">
+              按分頁查看配送、收件及包裹資料。
+            </p>
           </div>
           <button
             type="button"
             class="dialog-close"
             data-close-order-dialog="order-details-dialog"
-            aria-label="關閉訂單詳細資料抽屜"
+            aria-label="關閉訂單詳細資料"
           >
             ✕
           </button>
         </div>
-        <div class="drawer-tabs" role="tablist" aria-label="詳情分頁">
-          <button
-            id="order-details-tab-0"
-            type="button"
-            role="tab"
-            aria-controls="order-details-panel-0"
-            aria-selected="true"
-            tabindex="0"
-          >
-            訂單與配送</button
-          ><button
-            id="order-details-tab-1"
-            type="button"
-            role="tab"
-            aria-controls="order-details-panel-1"
-            aria-selected="false"
-            tabindex="-1"
-          >
-            收件資料</button
-          ><button
-            id="order-details-tab-2"
-            type="button"
-            role="tab"
-            aria-controls="order-details-panel-2"
-            aria-selected="false"
-            tabindex="-1"
-          >
-            包裹資料
-          </button>
-        </div>
-        <form id="order-details-form" class="drawer-layout">
-          <div class="dialog-body">
-            <div id="order-detail-fields">
-              <section
-                id="order-details-panel-0"
-                role="tabpanel"
-                aria-labelledby="order-details-tab-0"
-              >
-                <ol
-                  id="order-detail-progress"
-                  class="drawer-status-steps"
-                  aria-label="訂單配送進度"
-                >
-                  <li data-order-status="1">已建立</li>
-                  <li data-order-status="2">已指派</li>
-                  <li data-order-status="3">配送中</li>
-                  <li data-order-status="4">已送達</li>
-                </ol>
-                <dl id="order-detail-overview" class="detail-fields"></dl>
-              </section>
-              <section
-                id="order-details-panel-1"
-                role="tabpanel"
-                aria-labelledby="order-details-tab-1"
-                hidden
-              >
-                <dl id="order-detail-recipient" class="detail-fields"></dl>
-              </section>
-              <section
-                id="order-details-panel-2"
-                role="tabpanel"
-                aria-labelledby="order-details-tab-2"
-                hidden
-              >
-                <dl id="order-detail-package" class="detail-fields"></dl>
-              </section>
+        <form id="order-details-form" class="drawer-layout order-modal-layout">
+          <div class="dialog-body order-modal-body">
+            <div class="order-modal-grid">
+              <div class="order-modal-detail">
+                <div class="drawer-tabs order-modal-tabs" role="tablist" aria-label="詳情分頁">
+                  <button
+                    id="order-details-tab-0"
+                    type="button"
+                    role="tab"
+                    aria-controls="order-details-panel-0"
+                    aria-selected="true"
+                    tabindex="0"
+                  >
+                    訂單與配送</button
+                  ><button
+                    id="order-details-tab-1"
+                    type="button"
+                    role="tab"
+                    aria-controls="order-details-panel-1"
+                    aria-selected="false"
+                    tabindex="-1"
+                  >
+                    收件資料</button
+                  ><button
+                    id="order-details-tab-2"
+                    type="button"
+                    role="tab"
+                    aria-controls="order-details-panel-2"
+                    aria-selected="false"
+                    tabindex="-1"
+                  >
+                    包裹資料
+                  </button>
+                </div>
+                <div id="order-detail-fields" class="order-modal-panels">
+                  <section
+                    id="order-details-panel-0"
+                    role="tabpanel"
+                    aria-labelledby="order-details-tab-0"
+                  >
+                    <ol
+                      id="order-detail-progress"
+                      class="drawer-status-steps"
+                      aria-label="訂單配送進度"
+                    >
+                      <li data-order-status="1">已建立</li>
+                      <li data-order-status="2">已指派</li>
+                      <li data-order-status="3">配送中</li>
+                      <li data-order-status="4">已送達</li>
+                    </ol>
+                    <p
+                      id="order-detail-exception"
+                      class="order-exception-banner"
+                      role="status"
+                      hidden
+                    ></p>
+                    <dl id="order-detail-overview" class="detail-fields"></dl>
+                  </section>
+                  <section
+                    id="order-details-panel-1"
+                    role="tabpanel"
+                    aria-labelledby="order-details-tab-1"
+                    hidden
+                  >
+                    <dl id="order-detail-recipient" class="detail-fields"></dl>
+                  </section>
+                  <section
+                    id="order-details-panel-2"
+                    role="tabpanel"
+                    aria-labelledby="order-details-tab-2"
+                    hidden
+                  >
+                    <dl id="order-detail-package" class="detail-fields"></dl>
+                  </section>
+                </div>
+              </div>
+              <aside class="order-proof" aria-labelledby="order-proof-heading">
+                <div class="order-proof-heading">
+                  <div>
+                    <span class="eyebrow">DELIVERY PROOF</span>
+                    <h3 id="order-proof-heading">配送及簽收照片</h3>
+                  </div>
+                  <span id="order-photo-count" class="order-proof-count">0 張</span>
+                </div>
+                <div class="order-proof-empty">
+                  <span class="order-proof-icon" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.2a1 1 0 0 0 .8-.4l.9-1.2a1 1 0 0 1 .8-.4h4.6a1 1 0 0 1 .8.4l.9 1.2a1 1 0 0 0 .8.4h1.2A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5Z"
+                      />
+                      <circle cx="12" cy="12.5" r="3.5" />
+                    </svg>
+                  </span>
+                  <p class="order-proof-empty-title">尚未有配送照片</p>
+                  <p class="order-proof-empty-text">目前只記錄配送狀態，未儲存簽收照片。</p>
+                </div>
+                <div class="order-proof-note">
+                  <strong>尚未啟用照片功能</strong>
+                  <p>目前只保存配送狀態；簽收照片會在功能啟用後顯示。</p>
+                </div>
+              </aside>
             </div>
           </div>
-          <div class="dialog-actions">
+          <div class="dialog-actions order-modal-actions">
+            <span class="drawer-footer-note">按 ESC 或點擊背景關閉</span>
             <button class="secondary" type="button" data-close-order-dialog="order-details-dialog">
               關閉
             </button>

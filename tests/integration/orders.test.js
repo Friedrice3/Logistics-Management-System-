@@ -313,5 +313,175 @@ test(
         assert.equal((await call('/api/orders?page=2', a)).data.page, 1);
       },
     );
+    await t.test(
+      'exception and return handling enforces roles, the 7-day rule and capacity release',
+      async () => {
+        const damagedId = (await call('/api/orders', a, { ...payload, addressId })).data.order.id;
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/assign`, a, {
+              driverId: otherDriver.id,
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await call(`/api/orders/${damagedId}/damage`, c, { reason: '外箱破損' })).status,
+          403,
+        );
+        assert.equal(
+          (await call(`/api/orders/${damagedId}/damage`, d, { reason: '外箱破損' })).status,
+          404,
+        );
+        assert.equal((await call(`/api/orders/${damagedId}/damage`, d2, {})).status, 400);
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/damage`, d2, {
+              reason: 'x'.repeat(301),
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/damage`, d2, {
+              reason: '外箱破損',
+            })
+          ).data.order.status,
+          5,
+        );
+        const damaged = (
+          await database.query(
+            'SELECT status, duid, exception_reason, exception_by FROM lms2.orders WHERE oid = $1',
+            [damagedId],
+          )
+        ).rows[0];
+        assert.equal(damaged.status, 5);
+        assert.equal(damaged.duid, otherDriver.id);
+        assert.equal(damaged.exception_reason, '外箱破損');
+        assert.equal(damaged.exception_by, otherDriver.id);
+        assert.equal(
+          (await listDrivers(database)).find((row) => row.id === otherDriver.id).activeOrderCount,
+          0,
+        );
+        for (const cookie of [c, d2]) {
+          assert.equal(
+            (
+              await call(`/api/orders/${damagedId}/resolve-exception`, cookie, {
+                action: 'confirm_return',
+              })
+            ).status,
+            403,
+          );
+        }
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/resolve-exception`, a, {
+              action: 'invalid',
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/resolve-exception`, a, {
+              action: 'confirm_return',
+            })
+          ).data.order.status,
+          7,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${damagedId}/resolve-exception`, a, {
+              action: 'confirm_return',
+            })
+          ).status,
+          409,
+        );
+
+        const returnedId = (await call('/api/orders', a, { ...payload, addressId })).data.order.id;
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/assign`, a, {
+              driverId: otherDriver.id,
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await call(`/api/orders/${returnedId}/start`, d2, {})).status, 200);
+        assert.equal((await call(`/api/orders/${returnedId}/deliver`, d2, {})).status, 200);
+        const deliveredAt = (
+          await database.query('SELECT delivered_at FROM lms2.orders WHERE oid = $1', [returnedId])
+        ).rows[0].delivered_at;
+        assert.ok(deliveredAt);
+        assert.equal((await call(`/api/orders/${returnedId}/return-request`, a, {})).status, 403);
+        assert.equal((await call(`/api/orders/${returnedId}/return-request`, c2, {})).status, 404);
+        const within = await call(`/api/orders/${returnedId}/return-request`, c, {});
+        assert.equal(within.status, 200);
+        assert.equal(within.data.order.status, 6);
+        const exception = (
+          await database.query(
+            'SELECT status, delivered_at, exception_reason, exception_by FROM lms2.orders WHERE oid = $1',
+            [returnedId],
+          )
+        ).rows[0];
+        assert.equal(exception.status, 6);
+        assert.equal(exception.exception_reason, '7天無理由退件');
+        assert.equal(exception.exception_by, customer.id);
+        assert.equal(exception.delivered_at.getTime(), deliveredAt.getTime());
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/resolve-exception`, a, {
+              action: 'reject_return',
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/resolve-exception`, a, {
+              action: 'reject_return',
+              note: '資料不足',
+            })
+          ).data.order.status,
+          4,
+        );
+        const afterReject = (
+          await database.query('SELECT delivered_at FROM lms2.orders WHERE oid = $1', [returnedId])
+        ).rows[0].delivered_at;
+        assert.equal(afterReject.getTime(), deliveredAt.getTime());
+
+        await database.query(
+          "UPDATE lms2.orders SET delivered_at = now() - interval '8 days' WHERE oid = $1",
+          [returnedId],
+        );
+        assert.equal((await call(`/api/orders/${returnedId}/return-request`, c, {})).status, 400);
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/return-request`, c, {
+              reason: '123456789',
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/return-request`, c, {
+              reason: '1234567890',
+            })
+          ).data.order.status,
+          6,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/resolve-exception`, a, {
+              action: 'confirm_return',
+              note: '已收回',
+            })
+          ).data.order.status,
+          7,
+        );
+      },
+    );
   },
 );

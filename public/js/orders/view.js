@@ -1,6 +1,14 @@
 import { openDrawer } from '../shared/drawers.js';
 
-export const statusLabels = { 1: '已建立', 2: '已指派', 3: '配送中', 4: '已送達' };
+export const statusLabels = {
+  1: '已建立',
+  2: '已指派',
+  3: '配送中',
+  4: '已送達',
+  5: '包裹損壞準備退貨',
+  6: '客戶申請退件',
+  7: '已退件',
+};
 export const deliveryLabels = { 1: '步兵', 2: '電單車', 3: '私家車' };
 
 export function renderDriverCounts(counts) {
@@ -42,6 +50,9 @@ function action(target, order, name, label, primary = false) {
   button.dataset.action = name;
   button.textContent = label;
   button.setAttribute('aria-label', `${label}：訂單 ${order.id}`);
+  if (name === 'damage' || name === 'reject-return') button.classList.add('order-action-danger');
+  if (name === 'return-request' || name === 'confirm-return')
+    button.classList.add('order-action-exception');
   target.append(button);
 }
 
@@ -63,6 +74,8 @@ export function renderOrders(orders, role) {
   const fragment = document.createDocumentFragment();
   for (const order of orders) {
     const row = document.createElement('tr');
+    row.dataset.orderId = order.id;
+    if (role !== 2) row.classList.add('is-clickable');
     cell(row, order.id, 'order-id');
     if (role === 3) subtext(cell(row, order.customerId), order.customerName);
     if (role === 2) {
@@ -79,10 +92,18 @@ export function renderOrders(orders, role) {
     if (role !== 2) cell(row, driverLabel(order));
     const actions = document.createElement('div');
     actions.className = 'order-actions';
-    if (role !== 2) action(actions, order, 'details', '詳細資料');
+    if (role !== 2) action(actions, order, 'details', '查看詳情');
     if (role === 3 && order.status === 1) action(actions, order, 'assign', '指派送貨員', true);
+    if (role === 3 && [1, 2, 3].includes(order.status))
+      action(actions, order, 'damage', '標記損壞退貨');
+    if (role === 3 && [5, 6].includes(order.status))
+      action(actions, order, 'confirm-return', '確認完成退貨', true);
+    if (role === 3 && order.status === 6) action(actions, order, 'reject-return', '拒絕退件');
     if (role === 2 && order.status === 2) action(actions, order, 'start', '開始配送', true);
     if (role === 2 && order.status === 3) action(actions, order, 'deliver', '確認送達', true);
+    if (role === 2 && [2, 3].includes(order.status)) action(actions, order, 'damage', '回報損壞');
+    if (role === 1 && order.status === 4)
+      action(actions, order, 'return-request', '申請退件', true);
     cell(row, '').append(actions);
     for (const [index, td] of Array.from(row.children).entries())
       td.dataset.label = headings[index];
@@ -91,17 +112,28 @@ export function renderOrders(orders, role) {
   document.getElementById('order-table-body').replaceChildren(fragment);
 }
 
+const exceptionDescriptions = {
+  5: '包裹損壞，正等待退貨處理。',
+  6: '客戶已申請退件，等待管理員處理。',
+  7: '退件已完成。',
+};
+
 export function showOrderDetails(order) {
+  const overview = [
+    ['訂單號', order.id],
+    ['狀態', statusLabels[order.status]],
+    ['送貨員', driverLabel(order), true],
+    ['客戶 UID', order.customerId],
+    ['客戶登入名稱', order.customerName],
+    ['建立時間', formatDate(order.createdAt)],
+    ['最後更新', formatDate(order.updatedAt)],
+  ];
+  if (order.deliveredAt) overview.push(['送達時間', formatDate(order.deliveredAt)]);
+  if (order.exceptionReason) overview.push(['異常／退件原因', order.exceptionReason, true]);
+  if (order.exceptionNote) overview.push(['管理員處理備註', order.exceptionNote, true]);
+  if (order.exceptionBy) overview.push(['最後處理人 UID', order.exceptionBy]);
   const groups = {
-    overview: [
-      ['訂單號', order.id],
-      ['狀態', statusLabels[order.status]],
-      ['送貨員', driverLabel(order), true],
-      ['客戶 UID', order.customerId],
-      ['客戶登入名稱', order.customerName],
-      ['建立時間', formatDate(order.createdAt)],
-      ['最後更新', formatDate(order.updatedAt)],
-    ],
+    overview,
     recipient: [
       ['收件人姓名', order.recipientName],
       ['收件電話', order.phone],
@@ -132,12 +164,33 @@ export function showOrderDetails(order) {
       }),
     );
   }
-  for (const step of document.querySelectorAll('#order-detail-progress li')) {
+  const exception = order.status >= 5;
+  const progress = document.getElementById('order-detail-progress');
+  progress.hidden = exception;
+  const banner = document.getElementById('order-detail-exception');
+  banner.hidden = !exception;
+  banner.className = exception
+    ? `order-exception-banner order-exception-${order.status}`
+    : 'order-exception-banner';
+  banner.textContent = exception
+    ? `${statusLabels[order.status]}：${exceptionDescriptions[order.status]}`
+    : '';
+  for (const step of progress.querySelectorAll('li')) {
     const status = Number(step.dataset.orderStatus);
-    step.classList.toggle('is-complete', status < order.status);
-    if (status === order.status) step.setAttribute('aria-current', 'step');
+    step.classList.toggle('is-complete', !exception && status < order.status);
+    if (!exception && status === order.status) step.setAttribute('aria-current', 'step');
     else step.removeAttribute('aria-current');
   }
   document.getElementById('order-details-heading').textContent = `訂單 #${order.id}`;
+  document.getElementById('order-details-description').textContent =
+    `建立於 ${formatDate(order.createdAt)} · ${
+      order.updatedAt ? `最後更新 ${formatDate(order.updatedAt)}` : '尚未更新'
+    }`;
+  const badge = document.getElementById('order-details-status');
+  badge.textContent = statusLabels[order.status] || '未知狀態';
+  badge.className = `status-label order-status order-status-${order.status}`;
+  badge.hidden = false;
+  document.getElementById('order-photo-count').textContent = '0 張';
+  document.getElementById('order-detail-fields').scrollTop = 0;
   openDrawer(document.getElementById('order-details-dialog'));
 }

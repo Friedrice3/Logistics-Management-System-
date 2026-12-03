@@ -211,12 +211,17 @@ CREATE TABLE lms2.orders (
   duid varchar(19) REFERENCES lms2.staff(uid),
   auuid uuid NOT NULL REFERENCES lms2.addresses(uuid),
   puuid uuid NOT NULL UNIQUE REFERENCES lms2.packages(uuid),
-  status smallint NOT NULL DEFAULT 1 CHECK (status IN (1, 2, 3, 4)),
+  status smallint NOT NULL DEFAULT 1 CHECK (status IN (1, 2, 3, 4, 5, 6, 7)),
   cdate timestamptz NOT NULL DEFAULT now(),
   up_date timestamptz,
+  delivered_at timestamptz,
+  exception_reason varchar(300),
+  exception_note varchar(300),
+  exception_by varchar(19),
   CONSTRAINT orders_driver_status_check CHECK (
     (status = 1 AND duid IS NULL)
-    OR (status IN (2, 3, 4) AND duid IS NOT NULL)
+    OR (status IN (2, 3, 4, 6) AND duid IS NOT NULL)
+    OR (status IN (5, 7))
   )
 );
 CREATE INDEX orders_cuid_idx ON lms2.orders (cuid);

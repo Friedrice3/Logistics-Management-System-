@@ -1,7 +1,7 @@
 import { request } from '../shared/api.js';
 import { setFormBusy, showFeedback } from '../shared/workspace.js';
 import { openDrawer } from '../shared/drawers.js';
-import { deliveryLabels } from './view.js';
+import { deliveryLabels, statusLabels } from './view.js';
 
 const get = (id) => document.getElementById(id);
 function option(value, label) {
@@ -24,7 +24,20 @@ export function initOrderForms({ onSaved, onError }) {
   const assignForm = get('order-assign-form');
   const assignSubmit = get('order-assign-submit');
   const assignFeedback = get('order-assign-feedback');
+  const exception = get('order-exception-dialog');
+  const exceptionForm = get('order-exception-form');
+  const exceptionSubmit = get('order-exception-submit');
+  const exceptionFeedback = get('order-exception-feedback');
+  const exceptionText = get('order-exception-text');
+  const exceptionCount = get('order-exception-count');
+  const exceptionHint = get('order-exception-hint');
+  const exceptionLabel = get('order-exception-label');
+  const exceptionLegend = get('order-exception-legend');
+  const exceptionHeading = get('order-exception-heading');
+  const exceptionDescription = get('order-exception-description');
+  const exceptionSummary = get('order-exception-summary');
   let allowed = false;
+  let role = null;
   let addresses = new Map();
   let customerRevision = 0;
   let addressRevision = 0;
@@ -33,6 +46,12 @@ export function initOrderForms({ onSaved, onError }) {
   let assignRevision = 0;
   let createBusy = false;
   let assignBusy = false;
+  let exceptionMode = null;
+  let exceptionId = null;
+  let exceptionRequired = false;
+  let exceptionMinLength = 0;
+  let exceptionSubmitLabel = '確認';
+  let exceptionBusy = false;
 
   function setCloseBusy(dialog, busy) {
     for (const button of document.querySelectorAll(`[data-close-order-dialog="${dialog.id}"]`))
@@ -46,12 +65,23 @@ export function initOrderForms({ onSaved, onError }) {
   assign.addEventListener('cancel', (event) => {
     if (assignBusy) event.preventDefault();
   });
+  exception.addEventListener('cancel', (event) => {
+    if (exceptionBusy) event.preventDefault();
+  });
   create.addEventListener('close', () => {
     customerRevision++;
     addressRevision++;
   });
   assign.addEventListener('close', () => {
     assignRevision++;
+  });
+  exception.addEventListener('close', () => {
+    exceptionMode = null;
+    exceptionId = null;
+  });
+  exceptionText.addEventListener('input', () => {
+    exceptionCount.textContent = String(exceptionText.value.length);
+    exceptionText.setCustomValidity('');
   });
   get('order-details-form').addEventListener('submit', (event) => event.preventDefault());
 
@@ -231,14 +261,124 @@ export function initOrderForms({ onSaved, onError }) {
     }
   });
 
+  function withinReturnWindow(order) {
+    const reference = order.deliveredAt || order.updatedAt || order.createdAt;
+    if (!reference) return false;
+    return Date.now() - new Date(reference).getTime() <= 7 * 24 * 60 * 60 * 1000;
+  }
+
+  function openException({
+    order,
+    mode,
+    heading,
+    legend,
+    label,
+    hint,
+    required,
+    minLength,
+    submitLabel,
+    placeholder,
+  }) {
+    exceptionMode = mode;
+    exceptionId = order.id;
+    exceptionRequired = required;
+    exceptionMinLength = minLength;
+    exceptionSubmitLabel = submitLabel;
+    exceptionHeading.textContent = heading;
+    exceptionDescription.textContent = `訂單 #${order.id} · ${order.address}`;
+    exceptionSummary.textContent = `目前狀態：${statusLabels[order.status] || '未知狀態'}`;
+    exceptionLegend.textContent = legend;
+    exceptionLabel.textContent = label;
+    exceptionHint.textContent = hint;
+    exceptionText.value = '';
+    exceptionText.placeholder = placeholder;
+    exceptionText.required = required;
+    exceptionText.minLength = minLength;
+    exceptionText.setCustomValidity('');
+    exceptionCount.textContent = '0';
+    exceptionSubmit.textContent = submitLabel;
+    showFeedback(exceptionFeedback, '');
+    openDrawer(exception);
+    exceptionText.focus();
+  }
+
+  exceptionForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (![1, 2, 3].includes(role) || exceptionBusy || !exceptionId || !exceptionMode) return;
+    const message = exceptionText.value.trim();
+    if (exceptionRequired && !message) {
+      showFeedback(
+        exceptionFeedback,
+        exceptionMode === 'return-request'
+          ? '送達超過 7 天申請退件，請提供至少 10 字的詳細原因。'
+          : '請填寫原因。',
+      );
+      exceptionText.focus();
+      return;
+    }
+    if (message.length < exceptionMinLength) {
+      showFeedback(
+        exceptionFeedback,
+        exceptionMode === 'return-request'
+          ? '送達超過 7 天申請退件，請提供至少 10 字的詳細原因。'
+          : `請至少輸入 ${exceptionMinLength} 字。`,
+      );
+      exceptionText.focus();
+      return;
+    }
+    exceptionBusy = true;
+    setFormBusy(exceptionForm, exceptionSubmit, true, exceptionSubmitLabel, '提交中…');
+    setCloseBusy(exception, true);
+    showFeedback(exceptionFeedback, '');
+    try {
+      if (exceptionMode === 'damage') {
+        await request(`/api/orders/${exceptionId}/damage`, {
+          method: 'POST',
+          body: { reason: message },
+        });
+        exception.close();
+        await onSaved(`已回報訂單 ${exceptionId} 的包裹損壞。`);
+      } else if (exceptionMode === 'return-request') {
+        await request(`/api/orders/${exceptionId}/return-request`, {
+          method: 'POST',
+          body: { reason: message },
+        });
+        exception.close();
+        await onSaved(`已為訂單 ${exceptionId} 提交退件申請。`);
+      } else if (exceptionMode === 'confirm_return') {
+        await request(`/api/orders/${exceptionId}/resolve-exception`, {
+          method: 'POST',
+          body: { action: 'confirm_return', note: message },
+        });
+        exception.close();
+        await onSaved(`訂單 ${exceptionId} 已完成退貨。`);
+      } else {
+        await request(`/api/orders/${exceptionId}/resolve-exception`, {
+          method: 'POST',
+          body: { action: 'reject_return', note: message },
+        });
+        exception.close();
+        await onSaved(`已拒絕訂單 ${exceptionId} 的退件申請，訂單回復為已送達。`);
+      }
+    } catch (error) {
+      onError(error, exceptionFeedback);
+    } finally {
+      exceptionBusy = false;
+      setFormBusy(exceptionForm, exceptionSubmit, false, exceptionSubmitLabel, '提交中…');
+      setCloseBusy(exception, false);
+    }
+  });
+
   return {
-    setRole(role) {
+    setRole(nextRole) {
+      role = nextRole;
       allowed = role === 3;
       get('order-open-create').hidden = !allowed;
       if (!allowed) {
         create.close();
         assign.close();
       }
+      if (![1, 2, 3].includes(role)) exception.close();
     },
     async showAssign(order) {
       if (!allowed) return;
@@ -265,6 +405,72 @@ export function initOrderForms({ onSaved, onError }) {
         get('order-driver').focus();
       } catch (error) {
         if (revision === assignRevision) onError(error, assignFeedback);
+      }
+    },
+    showDamage(order) {
+      if (![2, 3].includes(role)) return;
+      const admin = role === 3;
+      openException({
+        order,
+        mode: 'damage',
+        heading: admin ? '標記損壞退貨' : '回報損壞',
+        legend: '損壞原因',
+        label: '損壞原因（必填）',
+        hint: '送出後訂單會轉為「包裹損壞準備退貨」。',
+        required: true,
+        minLength: 1,
+        submitLabel: admin ? '確認標記' : '確認回報',
+        placeholder: '例如：外箱嚴重凹陷，內容物破損。',
+      });
+    },
+    showReturn(order) {
+      if (role !== 1) return;
+      const within = withinReturnWindow(order);
+      openException({
+        order,
+        mode: 'return-request',
+        heading: '申請退件',
+        legend: '退件原因',
+        label: within ? '退件原因（選填）' : '退件原因（必填，至少 10 字）',
+        hint: within
+          ? '此訂單送達未超過 7 天，可無理由申請退件。'
+          : '此訂單送達已超過 7 天，請填寫至少 10 字的詳細原因。',
+        required: !within,
+        minLength: within ? 0 : 10,
+        submitLabel: '送出申請',
+        placeholder: within
+          ? '可留空，系統會記錄為 7 天無理由退件。'
+          : '請說明退件原因（至少 10 字）。',
+      });
+    },
+    showResolution(order, action) {
+      if (role !== 3) return;
+      if (action === 'reject_return') {
+        openException({
+          order,
+          mode: 'reject_return',
+          heading: '拒絕退件',
+          legend: '拒絕原因',
+          label: '拒絕原因（必填）',
+          hint: '拒絕後訂單會恢復為「已送達」，原送達時間不會改變。',
+          required: true,
+          minLength: 1,
+          submitLabel: '確認拒絕',
+          placeholder: '請說明拒絕退件的原因。',
+        });
+      } else {
+        openException({
+          order,
+          mode: 'confirm_return',
+          heading: '確認完成退貨',
+          legend: '處理備註',
+          label: '處理備註（選填）',
+          hint: '確認後訂單會標記為「已退件」。',
+          required: false,
+          minLength: 0,
+          submitLabel: '確認完成退貨',
+          placeholder: '可選填退貨處理備註。',
+        });
       }
     },
   };

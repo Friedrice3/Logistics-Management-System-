@@ -5,8 +5,11 @@ import {
   mmToCm,
   orderError,
   orderId,
+  readDamageReport,
+  readExceptionResolution,
   readOrder,
   readOrderSearch,
+  readReturnRequest,
 } from './order-validation.js';
 
 function publicOrder(row, role) {
@@ -41,6 +44,10 @@ function publicOrder(row, role) {
     addressType: Number(row.address_type),
     createdAt: row.cdate,
     updatedAt: row.up_date,
+    deliveredAt: row.delivered_at || null,
+    exceptionReason: row.exception_reason || '',
+    exceptionNote: row.exception_note || '',
+    exceptionBy: row.exception_by || null,
     package: {
       name: row.package_name,
       type: Number(row.package_type),
@@ -256,8 +263,10 @@ export async function advanceOrder(database, user, id, action) {
   const transition = { start: [2, 3], deliver: [3, 4] }[action];
   if (!transition) throw orderError('無效的配送操作。');
   // Ownership and the current state are checked atomically in the UPDATE.
+  const deliveredAt = action === 'deliver' ? ', delivered_at = COALESCE(delivered_at, now())' : '';
   const result = await database.query(
-    'UPDATE lms2.orders SET status = $1 WHERE oid = $2 AND duid = $3 AND status = $4 RETURNING oid',
+    `UPDATE lms2.orders SET status = $1${deliveredAt}
+     WHERE oid = $2 AND duid = $3 AND status = $4 RETURNING oid`,
     [transition[1], oid, user.uid, transition[0]],
   );
   if (!result.rowCount) {
@@ -269,4 +278,105 @@ export async function advanceOrder(database, user, id, action) {
     throw orderError('訂單狀態已變更，請重新整理；配送狀態必須依序更新。', 409);
   }
   return { id: oid, status: transition[1], statusName: ORDER_STATUSES[transition[1]] };
+}
+
+export async function reportOrderDamage(database, user, id, body) {
+  if (![2, 3].includes(user.role)) {
+    throw orderError('只有送貨員或管理員可以回報包裹損壞。', 403);
+  }
+  const oid = orderId(id);
+  const { reason } = readDamageReport(body);
+  const admin = user.role === 3;
+  const result = await database.query(
+    `UPDATE lms2.orders
+     SET status = 5, exception_reason = $1, exception_note = NULL, exception_by = $2
+     WHERE oid = $3${admin ? ' AND status IN (1, 2, 3)' : ' AND duid = $4 AND status IN (2, 3)'}
+     RETURNING oid`,
+    admin ? [reason, user.uid, oid] : [reason, user.uid, oid, user.uid],
+  );
+  if (!result.rowCount) {
+    const visible = await database.query(
+      admin
+        ? 'SELECT status FROM lms2.orders WHERE oid = $1'
+        : 'SELECT status FROM lms2.orders WHERE oid = $1 AND duid = $2',
+      admin ? [oid] : [oid, user.uid],
+    );
+    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
+    throw orderError('訂單狀態已變更，請重新整理。', 409);
+  }
+  return { id: oid, status: 5, statusName: ORDER_STATUSES[5] };
+}
+
+export async function requestOrderReturn(database, user, id, body) {
+  if (user.role !== 1) throw orderError('只有客戶可以申請退件。', 403);
+  const oid = orderId(id);
+  const reason = readReturnRequest(body);
+  const result = await database.query(
+    `WITH target AS (
+       SELECT oid, cuid, status,
+         COALESCE(delivered_at, up_date, cdate) >= now() - interval '7 days'
+           AS within_seven_days
+       FROM lms2.orders
+       WHERE oid = $1
+     )
+     UPDATE lms2.orders o
+     SET status = 6,
+       exception_reason = CASE
+         WHEN t.within_seven_days THEN COALESCE(NULLIF($2, ''), '7天無理由退件')
+         ELSE $2
+       END,
+       exception_note = NULL,
+       exception_by = $3
+     FROM target t
+     WHERE o.oid = t.oid
+       AND o.cuid = $4
+       AND o.status = 4
+       AND (t.within_seven_days OR char_length($2) >= 10)
+     RETURNING o.oid, t.within_seven_days`,
+    [oid, reason, user.uid, user.uid],
+  );
+  if (result.rowCount) {
+    return { id: oid, status: 6, statusName: ORDER_STATUSES[6] };
+  }
+
+  const target = await database.query(
+    `SELECT cuid, status,
+       COALESCE(delivered_at, up_date, cdate) >= now() - interval '7 days'
+         AS within_seven_days
+     FROM lms2.orders
+     WHERE oid = $1`,
+    [oid],
+  );
+  if (!target.rowCount || target.rows[0].cuid !== user.uid) {
+    throw orderError('找不到此訂單。', 404);
+  }
+  if (Number(target.rows[0].status) !== 4) {
+    throw orderError('只有已送達的訂單可以申請退件。', 409);
+  }
+  if (!target.rows[0].within_seven_days) {
+    // Reuse the validator so the over-7-days message stays consistent.
+    readReturnRequest(body, { requireDetailedReason: true });
+  }
+  throw orderError('訂單狀態已變更，請重新整理。', 409);
+}
+
+export async function resolveOrderException(database, user, id, body) {
+  if (user.role !== 3) throw orderError('只有管理員可以處理訂單異常。', 403);
+  const oid = orderId(id);
+  const { action, note } = readExceptionResolution(body);
+  const confirming = action === 'confirm_return';
+  const status = confirming ? 7 : 4;
+  const result = await database.query(
+    `UPDATE lms2.orders
+     SET status = $1, exception_note = $2, exception_by = $3
+     WHERE oid = $4 AND ${confirming ? 'status IN (5, 6)' : 'status = 6'}
+     RETURNING oid`,
+    [status, note || null, user.uid, oid],
+  );
+  if (!result.rowCount) {
+    const visible = await database.query('SELECT status FROM lms2.orders WHERE oid = $1', [oid]);
+    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
+    throw orderError('訂單狀態已變更，請重新整理。', 409);
+  }
+  return { id: oid, status, statusName: ORDER_STATUSES[status] };
 }
