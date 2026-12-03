@@ -13,7 +13,9 @@ import {
   readProfile,
   createCustomer,
   createDriver,
+  createAdmin,
   listDrivers,
+  listAdmins,
   updateProfile,
   changePassword,
 } from './users.js';
@@ -34,6 +36,7 @@ const PAGE_FILES = {
   '/profile': 'profile.html',
   '/password': 'password.html',
   '/drivers': 'drivers.html',
+  '/admins': 'admins.html',
   '/forgot-password': 'forgot-password.html',
   '/reset-password': 'reset-password.html',
 };
@@ -76,6 +79,17 @@ function registrationLimiter(now, maxEntries) {
     maxEntries,
     now,
     message: '註冊請求過於頻繁，請稍後再試。',
+  });
+}
+
+function adminReauthLimiter(now, maxEntries) {
+  return createFixedWindowLimiter({
+    maximum: MAX_FAILED_LOGINS,
+    windowMs: LOGIN_WINDOW_MS,
+    maxEntries,
+    now,
+    message: '密碼驗證失敗次數過多，請稍後再試。',
+    shouldCount: (status) => status === 403,
   });
 }
 
@@ -289,7 +303,7 @@ export function createApp({
   function requireAdmin(request, response, next) {
     // Always check the current database-backed session, never a submitted role.
     if (request.user.role !== 3) {
-      return response.status(403).json({ error: '只有管理員可以管理送貨員名單。' });
+      return response.status(403).json({ error: '只有管理員可以使用此功能。' });
     }
     next();
   }
@@ -309,6 +323,29 @@ export function createApp({
     );
     response.status(201).json({ user });
   });
+
+  app.get('/api/admin/admins', requireUser, requireAdmin, async (request, response) => {
+    response.json({ admins: await listAdmins(database) });
+  });
+
+  app.post(
+    '/api/admin/admins',
+    requireUser,
+    requireAdmin,
+    adminReauthLimiter(now, rateLimitMaxEntries),
+    async (request, response) => {
+      const profile = readProfile(request.body);
+      const user = await createAdmin(
+        database,
+        request.user.uid,
+        request.body.currentPassword,
+        profile,
+        request.body.password,
+        request.body.birthDate,
+      );
+      response.status(201).json({ user });
+    },
+  );
 
   app.post('/api/me/profile', requireUser, async (request, response) => {
     const profile = readProfile(request.body);
@@ -341,6 +378,7 @@ export function createApp({
 
   // Only frontend folders are public; server code, .env and certs stay private.
   app.get('/drivers/new', (request, response) => response.redirect('/drivers'));
+  app.get('/admins/new', (request, response) => response.redirect('/admins'));
 
   app.use(
     '/vendor/leaflet',

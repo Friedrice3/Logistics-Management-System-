@@ -594,5 +594,64 @@ test(
         assert.equal(JSON.stringify(resolvedForCustomer).includes('admin_test'), false);
       },
     );
+
+    await t.test(
+      'admin directory listing, password re-authentication, cross-table uniqueness and independent sessions',
+      async () => {
+        assert.equal((await call('/api/admin/admins', c)).status, 403);
+        assert.equal((await call('/api/admin/admins', d)).status, 403);
+
+        const wrongAuth = await call('/api/admin/admins', a, {
+          username: 'admin_two',
+          familyName: 'Lee',
+          givenName: 'Ops',
+          email: 'admin_two@example.invalid',
+          phone: '91112222',
+          password: 'Second-Admin-Test-123',
+          currentPassword: 'Wrong-Password-123',
+        });
+        assert.equal(wrongAuth.status, 403);
+
+        // Cross-table duplicate login name (colliding with customer_one) returns 409.
+        const duplicateName = await call('/api/admin/admins', a, {
+          username: 'CUSTOMER_ONE',
+          familyName: 'Lee',
+          givenName: 'Ops',
+          email: 'admin_two@example.invalid',
+          phone: '91112222',
+          password: 'Second-Admin-Test-123',
+          currentPassword: password,
+        });
+        assert.equal(duplicateName.status, 409);
+
+        const created = await call('/api/admin/admins', a, {
+          username: 'admin_two',
+          familyName: 'Lee',
+          givenName: 'Ops',
+          email: 'admin_two@example.invalid',
+          phone: '91112222',
+          birthDate: '1995-07-14',
+          location: 'Kowloon Bay',
+          password: 'Second-Admin-Test-123',
+          currentPassword: password,
+        });
+        assert.equal(created.status, 201);
+        assert.match(created.data.user.id, /^A\d+$/);
+        assert.equal(created.data.user.birthDate, '1995-07-14');
+
+        const roster = await call('/api/admin/admins', a);
+        assert.equal(roster.status, 200);
+        assert.equal(roster.data.admins.length, 2);
+        assert.equal(roster.data.admins[0].name, 'admin_two');
+
+        const secondLogin = await call('/api/login', null, {
+          username: 'admin_two',
+          password: 'Second-Admin-Test-123',
+        });
+        assert.equal(secondLogin.status, 200);
+        assert.equal((await call('/api/me', a)).status, 200);
+        assert.equal((await call('/api/me', secondLogin.cookie)).status, 200);
+      },
+    );
   },
 );
