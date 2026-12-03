@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#176b52" />
+    <title>管理員名單 · Parcel</title>
+    <link rel="stylesheet" href="/css/base.css" />
+    <link rel="stylesheet" href="/css/workspace.css" />
+    <link rel="stylesheet" href="/css/drawers.css" />
+    <script type="module" src="/js/admins.js"></script>
+  </head>
+  <body>
+    <noscript><p class="notice">請啟用 JavaScript 後重新整理，以使用物流管理系統。</p></noscript>
+    <div id="workspace" class="workspace">
+      <a class="skip" href="#content">跳至主要內容</a>
+      <aside id="sidebar" class="sidebar" aria-label="工作台導覽"></aside>
+      <main id="content">
+        <header class="topbar">
+          <span>工作台 <span class="slash" aria-hidden="true">/</span> 管理員名單</span>
+        </header>
+        <div class="main-content">
+          <p id="session-notice" class="session-notice" role="status" hidden></p>
+          <div class="page-heading drivers-page-heading">
+            <div>
+              <span class="eyebrow">ADMIN DIRECTORY</span>
+              <h1 id="page-title" tabindex="-1">管理員名單</h1>
+              <p class="muted">查看及新增管理員帳戶。</p>
+            </div>
+            <div id="admin-actions" class="driver-actions" hidden>
+              <button id="admins-refresh" class="secondary" type="button" disabled>重新整理</button>
+              <button id="admin-open-create" class="primary" type="button" disabled>
+                新增管理員
+              </button>
+            </div>
+          </div>
+          <p
+            id="admin-list-feedback"
+            class="error drivers-feedback"
+            role="status"
+            tabindex="-1"
+          ></p>
+          <p id="admin-access-denied" class="notice" hidden>此功能只供管理員使用。</p>
+          <section id="admins-panel" class="order-panel" aria-label="管理員名單" hidden>
+            <div class="panel-heading">
+              <strong id="admin-count">管理員名單</strong>
+            </div>
+            <p id="admin-list-loading" class="driver-list-loading" role="status" hidden>
+              正在載入管理員名單…
+            </p>
+            <div
+              id="admin-table-wrap"
+              class="driver-table-wrap"
+              role="region"
+              aria-label="管理員名單表格，可橫向捲動"
+              tabindex="0"
+              hidden
+            >
+              <table class="drivers-table">
+                <thead>
+                  <tr>
+                    <th scope="col">UID</th>
+                    <th scope="col">管理員</th>
+                    <th scope="col">電郵</th>
+                    <th scope="col">電話</th>
+                    <th scope="col">建立日期</th>
+                    <th scope="col">資料</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-table-body"></tbody>
+              </table>
+            </div>
+            <div id="admins-empty" class="empty-state" hidden>
+              <h2>還沒有管理員資料</h2>
+            </div>
+          </section>
+        </div>
+      </main>
+      <dialog
+        id="admin-create-dialog"
+        class="driver-dialog drawer drawer-form"
+        aria-labelledby="admin-create-heading"
+      >
+        <div class="dialog-header">
+          <div>
+            <h2 id="admin-create-heading">新增管理員</h2>
+          </div>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-dialog="admin-create-dialog"
+            aria-label="關閉新增管理員抽屜"
+          >
+            ✕
+          </button>
+        </div>
+        <form id="admin-create-form" class="drawer-layout" autocomplete="off">
+          <div class="dialog-body">
+            <p id="admin-create-feedback" class="error" role="status" tabindex="-1"></p>
+            <div class="drawer-columns">
+              <fieldset class="drawer-section">
+                <legend>帳戶設定</legend>
+                <div class="field full-width">
+                  <label for="admin-username">登入名稱</label>
+                  <input
+                    id="admin-username"
+                    name="username"
+                    maxlength="20"
+                    placeholder="最多 20 字"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    required
+                    aria-describedby="admin-create-feedback"
+                  />
+                </div>
+                <div class="field">
+                  <label for="admin-password">初始密碼</label>
+                  <input
+                    id="admin-password"
+                    name="password"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="12"
+                    maxlength="256"
+                    placeholder="12 至 256 字元"
+                    required
+                  />
+                </div>
+                <div class="field">
+                  <label for="admin-confirm-password">確認初始密碼</label>
+                  <input
+                    id="admin-confirm-password"
+                    name="confirmPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="12"
+                    maxlength="256"
+                    required
+                  />
+                </div>
+              </fieldset>
+              <fieldset class="drawer-section">
+                <legend>個人與聯絡資料</legend>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="admin-family-name">姓氏</label>
+                    <input id="admin-family-name" name="familyName" maxlength="10" required />
+                  </div>
+                  <div class="field">
+                    <label for="admin-given-name">名字</label>
+                    <input id="admin-given-name" name="givenName" maxlength="20" required />
+                  </div>
+                  <div class="field">
+                    <label for="admin-email">電郵地址</label>
+                    <input
+                      id="admin-email"
+                      name="email"
+                      type="email"
+                      maxlength="100"
+                      required
+                      aria-describedby="admin-create-feedback"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="admin-phone">電話</label>
+                    <input id="admin-phone" name="phone" type="tel" maxlength="18" required />
+                  </div>
+                  <div class="field full-width">
+                    <label for="admin-birth-date">生日 <span class="optional">選填</span></label>
+                    <input id="admin-birth-date" name="birthDate" type="date" />
+                  </div>
+                  <div class="field full-width">
+                    <label for="admin-location">通訊地址 <span class="optional">選填</span></label>
+                    <input id="admin-location" name="location" maxlength="100" />
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+            <div class="admin-reauth-box" role="note">
+              <p class="admin-reauth-notice">
+                <svg
+                  class="icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M12 9v4M12 17h.01" />
+                  <path
+                    d="M10.3 3.9 1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+                  />
+                </svg>
+                <span>我們需要你的密碼來驗證此操作</span>
+              </p>
+              <div class="field">
+                <label for="admin-current-password">你的目前密碼</label>
+                <input
+                  id="admin-current-password"
+                  name="currentPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  maxlength="256"
+                  placeholder="輸入目前登入密碼確認"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+          <div class="dialog-actions">
+            <button class="secondary" type="button" data-close-dialog="admin-create-dialog">
+              取消</button
+            ><button id="admin-create-submit" class="primary" type="submit">建立管理員帳戶</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog
+        id="admin-details-dialog"
+        class="driver-dialog drawer drawer-details"
+        aria-labelledby="admin-details-heading"
+      >
+        <div class="dialog-header">
+          <div>
+            <h2 id="admin-details-heading">管理員詳細資料</h2>
+          </div>
+          <button
+            type="button"
+            class="dialog-close"
+            data-close-dialog="admin-details-dialog"
+            aria-label="關閉管理員詳細資料抽屜"
+          >
+            ✕
+          </button>
+        </div>
+        <form id="admin-details-form" class="drawer-layout">
+          <div class="dialog-body">
+            <dl class="detail-fields">
+              <div class="detail-field">
+                <dt>UID</dt>
+                <dd id="admin-detail-uid"></dd>
+              </div>
+              <div class="detail-field">
+                <dt>登入名稱</dt>
+                <dd id="admin-detail-name"></dd>
+              </div>
+              <div class="detail-field">
+                <dt>姓氏</dt>
+                <dd id="admin-detail-family-name"></dd>
+              </div>
+              <div class="detail-field">
+                <dt>名字</dt>
+                <dd id="admin-detail-given-name"></dd>
+              </div>
+              <div class="detail-field">
+                <dt>生日</dt>
+                <dd id="admin-detail-birth-date"></dd>
+              </div>
+              <div class="detail-field">
+                <dt>電話</dt>
+                <dd id="admin-detail-phone"></dd>
+              </div>
+              <div class="detail-field full-width">
+                <dt>電郵地址</dt>
+                <dd id="admin-detail-email"></dd>
+              </div>
+              <div class="detail-field full-width">
+                <dt>通訊地址</dt>
+                <dd id="admin-detail-location"></dd>
+              </div>
+              <div class="detail-field full-width">
+                <dt>帳戶建立日期</dt>
+                <dd id="admin-detail-created-at"></dd>
+              </div>
+            </dl>
+          </div>
+          <div class="dialog-actions">
+            <button class="secondary" type="button" data-close-dialog="admin-details-dialog">
+              關閉
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>
+  </body>
+</html>

@@ -119,6 +119,25 @@ async function createAccount(database, profile, password, role, deliveryWay, bir
   }
 }
 
+function parseOptionalBirthDate(birthDate = '') {
+  if (birthDate === undefined || birthDate === '' || birthDate === null) {
+    return null;
+  }
+  const parsed =
+    typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate)
+      ? new Date(birthDate + 'T00:00:00Z')
+      : null;
+  if (
+    !parsed ||
+    !Number.isFinite(parsed.getTime()) ||
+    parsed.getUTCFullYear() < 1 ||
+    parsed.toISOString().slice(0, 10) !== birthDate
+  ) {
+    throw validationError('請輸入有效的生日。');
+  }
+  return birthDate;
+}
+
 export function createCustomer(database, profile, password) {
   return createAccount(database, profile, password, 1);
 }
@@ -131,24 +150,90 @@ export async function createDriver(database, profile, password, deliveryWay = 1,
   if (![1, 2, 3].includes(way)) {
     throw validationError('請選擇有效的派件方式。');
   }
-  let birthday = null;
-  if (birthDate !== '' && birthDate !== null) {
-    const parsed =
-      typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate)
-        ? new Date(birthDate + 'T00:00:00Z')
-        : null;
-    if (
-      !parsed ||
-      !Number.isFinite(parsed.getTime()) ||
-      parsed.getUTCFullYear() < 1 ||
-      parsed.toISOString().slice(0, 10) !== birthDate
-    ) {
-      throw validationError('請輸入有效的生日。');
-    }
-    birthday = birthDate;
-  }
+  const birthday = parseOptionalBirthDate(birthDate);
   const user = await createAccount(database, profile, password, 2, way, birthday);
   return { ...user, deliveryWay: way };
+}
+
+export async function createAdmin(
+  database,
+  actorUid,
+  currentPassword,
+  profile,
+  password,
+  birthDate = '',
+) {
+  if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 256) {
+    throw validationError('請輸入目前管理員密碼。');
+  }
+  validateNewPassword(password);
+  const birthday = parseOptionalBirthDate(birthDate);
+  const passwordHash = await hashPassword(password);
+  const client = await database.connect();
+
+  try {
+    await client.query('BEGIN');
+    const actorResult = await client.query(
+      `SELECT p.pwd
+       FROM lms2.passwords p
+       JOIN lms2.admins a ON a.uid = p.uid
+       WHERE p.uid = $1
+       FOR UPDATE OF p`,
+      [actorUid],
+    );
+    const actorHash = actorResult.rows[0]?.pwd;
+    if (!actorHash) {
+      throw validationError('登入已過期，請重新登入。', 401);
+    }
+    if (!(await verifyPassword(currentPassword, actorHash))) {
+      throw validationError('目前管理員密碼不正確。', 403);
+    }
+
+    const result = await client.query(
+      `INSERT INTO lms2.admins (aname, fname, lname, email, phone, location, bod)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING uid, aname AS uname, fname, lname, email, phone, location,
+         to_char(bod, 'YYYY-MM-DD') AS birth_date, acccredate`,
+      [
+        profile.username,
+        profile.familyName,
+        profile.givenName,
+        profile.email,
+        profile.phone,
+        profile.location || null,
+        birthday,
+      ],
+    );
+    await client.query('INSERT INTO lms2.passwords (uid, pwd) VALUES ($1, $2)', [
+      result.rows[0].uid,
+      passwordHash,
+    ]);
+    await client.query('COMMIT');
+    return {
+      ...publicUser({ ...result.rows[0], role: 3 }),
+      birthDate: result.rows[0].birth_date,
+      createdAt: result.rows[0].acccredate,
+    };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function listAdmins(database) {
+  const result = await database.query(
+    `SELECT a.uid, a.aname AS uname, a.fname, a.lname, a.email, a.phone,
+       a.location, to_char(a.bod, 'YYYY-MM-DD') AS birth_date, a.acccredate
+     FROM lms2.admins a
+     ORDER BY a.acccredate DESC, a.uid DESC`,
+  );
+  return result.rows.map((row) => ({
+    ...publicUser({ ...row, role: 3 }),
+    birthDate: row.birth_date,
+    createdAt: row.acccredate,
+  }));
 }
 
 export async function listDrivers(database) {

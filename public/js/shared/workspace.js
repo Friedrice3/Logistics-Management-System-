@@ -41,6 +41,20 @@ const sidebarMarkup = `
               </svg>
               <span>送貨員名單</span>
             </a>
+            <a class="nav-item" href="/admins" data-page="admins" data-admin-only hidden>
+              <svg
+                class="icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7l-8-4Z" />
+                <path d="m9.5 12 1.8 1.8 3.7-3.8" />
+              </svg>
+              <span>管理員名單</span>
+            </a>
             <a class="nav-item" href="/profile" data-page="profile">
               <svg
                 class="icon"

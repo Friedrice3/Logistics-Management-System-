@@ -259,6 +259,7 @@
   .nav-links {
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
   }
 
   .nav-item {
@@ -396,6 +397,41 @@
 .driver-available {
   color: var(--green);
   background: var(--soft-green);
+}
+.admin-identity-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-reauth-box {
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid #ebd397;
+  border-radius: 10px;
+  background: #fff8e6;
+}
+.admin-reauth-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #765211;
+  font-size: 14px;
+  font-weight: 600;
+}
+.admin-reauth-notice .icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: #b47812;
+}
+.admin-reauth-box label {
+  color: #5c400e;
+}
+.admin-reauth-box input {
+  border-color: #d7b971;
+  background: var(--surface);
 }
 .driver-details-button {
   min-height: 44px;

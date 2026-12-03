@@ -53,19 +53,68 @@ function createTestDatabase() {
         return { rowCount: 1, rows: [] };
       }
 
+      if (sql.includes('FROM lms2.admins a')) {
+        const rows = database.users
+          .filter((user) => user.role === 3)
+          .slice()
+          .reverse()
+          .map((user) => ({
+            ...user,
+            birth_date: user.birthDate || null,
+            acccredate: user.createdAt || '2026-12-01T00:00:00.000Z',
+          }));
+        return { rows, rowCount: rows.length };
+      }
+
       throw new Error('Unexpected query in test');
     },
     async connect() {
       let pendingSessions;
+      let pendingUsers;
+      let stagedAdmin;
 
       return {
         async query(sql, parameters = []) {
           if (sql === 'BEGIN') {
             pendingSessions = new Map(database.sessions);
+            pendingUsers = database.users.map((entry) => ({ ...entry }));
+            stagedAdmin = null;
             database.transactions.push('BEGIN');
+          } else if (sql.includes('JOIN lms2.admins a ON a.uid = p.uid')) {
+            const user = pendingUsers.find(
+              (entry) => entry.uid === parameters[0] && entry.role === 3,
+            );
+            return { rows: user ? [{ pwd: user.pwd }] : [], rowCount: user ? 1 : 0 };
           } else if (sql.startsWith('SELECT pwd FROM lms2.passwords')) {
             const user = database.users.find((entry) => entry.uid === parameters[0]);
             return { rows: user ? [{ pwd: user.pwd }] : [], rowCount: user ? 1 : 0 };
+          } else if (sql.includes('INSERT INTO lms2.admins')) {
+            const adminCount = pendingUsers.filter((entry) => entry.role === 3).length;
+            stagedAdmin = {
+              uid: 'A' + (adminCount + 1),
+              uname: parameters[0],
+              fname: parameters[1],
+              lname: parameters[2],
+              email: parameters[3],
+              phone: parameters[4],
+              location: parameters[5] || '',
+              birthDate: parameters[6] || null,
+              createdAt: '2026-12-03T12:00:00.000Z',
+              role: 3,
+            };
+            return {
+              rowCount: 1,
+              rows: [
+                {
+                  ...stagedAdmin,
+                  birth_date: stagedAdmin.birthDate,
+                  acccredate: stagedAdmin.createdAt,
+                },
+              ],
+            };
+          } else if (sql.startsWith('INSERT INTO lms2.passwords')) {
+            stagedAdmin.pwd = parameters[1];
+            pendingUsers.push(stagedAdmin);
           } else if (sql.startsWith('DELETE FROM lms2.sessions')) {
             for (const [hash, session] of pendingSessions) {
               if (session.expiresAt <= Date.now() || hash === parameters[0]) {
@@ -87,6 +136,7 @@ function createTestDatabase() {
             });
           } else if (sql === 'COMMIT') {
             database.sessions = pendingSessions;
+            database.users = pendingUsers;
             database.transactions.push('COMMIT');
           } else if (sql === 'ROLLBACK') {
             database.transactions.push('ROLLBACK');
@@ -379,13 +429,19 @@ test('only frontend assets are public and missing API routes return JSON', async
     '/login',
     '/register',
     '/orders',
+    '/drivers',
+    '/admins',
     '/profile',
     '/password',
     '/css/base.css',
     '/js/shared/api.js',
+    '/js/admins.js',
   ]) {
     assert.equal((await fetch(baseUrl + path)).status, 200);
   }
+  const adminsNewRedirect = await fetch(baseUrl + '/admins/new', { redirect: 'manual' });
+  assert.equal(adminsNewRedirect.status, 302);
+  assert.equal(adminsNewRedirect.headers.get('location'), '/admins');
   for (const path of [
     '/.env',
     '/application.js',
@@ -532,5 +588,116 @@ test('profile validation counts Unicode code points like PostgreSQL varchar limi
         phone: '12345678',
       }),
     (error) => error.status === 400,
+  );
+});
+
+test('viewing or creating admins requires a signed-in Admin', async (t) => {
+  for (const role of [1, 2]) {
+    const database = createTestDatabase();
+    database.users[0].uid = role === 1 ? 'C1' : 'S1';
+    database.users[0].role = role;
+    const { baseUrl, post } = await startServer(t, database);
+    assert.equal((await post('/api/admin/admins', { role: 3 })).status, 401);
+    assert.equal((await fetch(baseUrl + '/api/admin/admins')).status, 401);
+    const { cookie } = await logIn(post);
+    const before = database.transactions.length;
+    assert.equal((await post('/api/admin/admins', { role: 3 }, { Cookie: cookie })).status, 403);
+    assert.equal(
+      (await fetch(baseUrl + '/api/admin/admins', { headers: { Cookie: cookie } })).status,
+      403,
+    );
+    assert.equal(database.transactions.length, before);
+  }
+});
+
+test('creating an admin verifies current admin password, rate-limits failures, and allows independent sessions', async (t) => {
+  let clock = Date.now();
+  const { baseUrl, post, database } = await startServer(t, undefined, { now: () => clock });
+  const { cookie: adminOneCookie } = await logIn(post);
+
+  const basePayload = {
+    username: 'second_admin',
+    familyName: '李',
+    givenName: '嘉欣',
+    email: 'Second.Admin@example.invalid',
+    phone: '93456789',
+    birthDate: '1996-05-21',
+    location: '九龍觀塘',
+    password: 'Second-Admin-Pass-123',
+  };
+
+  // Pre-transaction validation rejects missing currentPassword or bad birthDate without opening a transaction.
+  const txBeforeValidation = database.transactions.length;
+  const missingCurrent = await post('/api/admin/admins', basePayload, { Cookie: adminOneCookie });
+  assert.equal(missingCurrent.status, 400);
+  assert.match((await missingCurrent.json()).error, /目前管理員密碼/);
+
+  const badBirthDate = await post(
+    '/api/admin/admins',
+    { ...basePayload, currentPassword: password, birthDate: '2026-02-30' },
+    { Cookie: adminOneCookie },
+  );
+  assert.equal(badBirthDate.status, 400);
+  assert.match((await badBirthDate.json()).error, /生日/);
+  assert.equal(database.transactions.length, txBeforeValidation);
+
+  // Wrong currentPassword rolls back, keeps A1 signed in, and counts toward brute-force rate limit.
+  for (let i = 0; i < 15; i++) {
+    const wrong = await post(
+      '/api/admin/admins',
+      { ...basePayload, currentPassword: 'Wrong-Password-999' },
+      { Cookie: adminOneCookie },
+    );
+    assert.equal(wrong.status, 403);
+    assert.equal((await wrong.json()).error, '目前管理員密碼不正確。');
+  }
+  assert.equal(database.users.length, 1);
+
+  const rateLimited = await post(
+    '/api/admin/admins',
+    { ...basePayload, currentPassword: password },
+    { Cookie: adminOneCookie },
+  );
+  assert.equal(rateLimited.status, 429);
+
+  // Advance window and create A2 with valid currentPassword.
+  clock += 15 * 60 * 1000 + 1;
+  const created = await post(
+    '/api/admin/admins',
+    { ...basePayload, currentPassword: password },
+    { Cookie: adminOneCookie },
+  );
+  assert.equal(created.status, 201);
+  const { user: createdAdmin } = await created.json();
+  assert.equal(createdAdmin.id, 'A2');
+  assert.equal(createdAdmin.name, 'second_admin');
+  assert.equal(createdAdmin.email, 'second.admin@example.invalid');
+  assert.equal(createdAdmin.role, 3);
+  assert.equal(createdAdmin.birthDate, '1996-05-21');
+
+  const listResponse = await fetch(baseUrl + '/api/admin/admins', {
+    headers: { Cookie: adminOneCookie },
+  });
+  assert.equal(listResponse.status, 200);
+  const { admins } = await listResponse.json();
+  assert.deepEqual(
+    admins.map((entry) => entry.id),
+    ['A2', 'A1'],
+  );
+
+  // A2 logs in independently without invalidating A1's active session.
+  const secondLogin = await post('/api/login', {
+    username: 'second_admin',
+    password: 'Second-Admin-Pass-123',
+  });
+  assert.equal(secondLogin.status, 200);
+  const adminTwoCookie = secondLogin.headers.get('set-cookie').split(';')[0];
+  assert.equal(
+    (await fetch(baseUrl + '/api/me', { headers: { Cookie: adminOneCookie } })).status,
+    200,
+  );
+  assert.equal(
+    (await fetch(baseUrl + '/api/me', { headers: { Cookie: adminTwoCookie } })).status,
+    200,
   );
 });
