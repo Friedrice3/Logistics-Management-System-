@@ -5,6 +5,7 @@ import { hashPassword, verifyPassword, tokenHash } from './auth.js';
 import { createDeliveryRouter } from './delivery-routes.js';
 import { createOrderRouter } from './order-routes.js';
 import { createPasswordResetRouter } from './password-reset.js';
+import { createFixedWindowLimiter } from './rate-limit.js';
 import {
   ACCOUNT_QUERY,
   USER_COLUMNS,
@@ -20,6 +21,7 @@ import {
 const SESSION_HOURS = 8;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILED_LOGINS = 15;
+const MAX_REGISTRATIONS = 10;
 const COOKIE_NAME = 'lms_session';
 const ROLE_NAMES = { 1: 'Customer', 2: 'Driver', 3: 'Admin' };
 const publicRoot = fileURLToPath(new URL('../public/', import.meta.url));
@@ -56,41 +58,35 @@ function validCredentials(username, password) {
   );
 }
 
-function loginLimiter(now) {
-  const attempts = new Map();
+function loginLimiter(now, maxEntries) {
+  return createFixedWindowLimiter({
+    maximum: MAX_FAILED_LOGINS,
+    windowMs: LOGIN_WINDOW_MS,
+    maxEntries,
+    now,
+    message: '登入失敗次數過多，請稍後再試。',
+    shouldCount: (status) => [400, 401].includes(status),
+  });
+}
 
-  return (request, response, next) => {
-    const timestamp = now();
+function registrationLimiter(now, maxEntries) {
+  return createFixedWindowLimiter({
+    maximum: MAX_REGISTRATIONS,
+    windowMs: LOGIN_WINDOW_MS,
+    maxEntries,
+    now,
+    message: '註冊請求過於頻繁，請稍後再試。',
+  });
+}
 
-    for (const [key, entry] of attempts) {
-      if (entry.expiresAt <= timestamp) {
-        attempts.delete(key);
-      }
-    }
-
-    const key = request.ip;
-    const entry = attempts.get(key) || {
-      count: 0,
-      expiresAt: timestamp + LOGIN_WINDOW_MS,
-    };
-
-    if (entry.count >= MAX_FAILED_LOGINS) {
-      response.set('Retry-After', String(Math.ceil((entry.expiresAt - timestamp) / 1000)));
-      return response
-        .status(429)
-        .json({ error: 'Too many failed login attempts. Please try again later.' });
-    }
-
-    // Reserve an attempt before awaiting the database to also limit concurrent requests.
-    entry.count += 1;
-    attempts.set(key, entry);
-    response.on('finish', () => {
-      if (![400, 401].includes(response.statusCode)) {
-        entry.count = Math.max(0, entry.count - 1);
-      }
-    });
-    next();
-  };
+function trustProxySetting(value) {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean' || typeof value === 'number') return value;
+  const setting = String(value).trim();
+  if (!setting) return undefined;
+  if (setting.toLowerCase() === 'true') return true;
+  if (setting.toLowerCase() === 'false') return false;
+  return /^\d+$/.test(setting) ? Number(setting) : setting;
 }
 
 async function replaceSession(database, uid, previousToken, newToken, verifiedPasswordHash) {
@@ -136,8 +132,12 @@ export function createApp({
   mailer = null,
   deliveryPlanner,
   locationGeocoder,
+  trustProxy = false,
+  rateLimitMaxEntries,
 }) {
   const app = express();
+  const proxySetting = trustProxySetting(trustProxy);
+  if (proxySetting !== undefined) app.set('trust proxy', proxySetting);
   const cookieOptions = {
     httpOnly: true,
     sameSite: 'strict',
@@ -164,11 +164,16 @@ export function createApp({
     if (request.path.startsWith('/api/')) {
       response.set('Cache-Control', 'no-store');
     }
-    if (request.path === '/reset-password' || request.path === '/api/reset-password') {
+    if (request.path === '/reset-password' || request.path.startsWith('/api/reset-password')) {
       response.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' });
     }
 
     next();
+  });
+
+  app.get('/healthz', (request, response) => {
+    response.set('Cache-Control', 'no-store');
+    response.json({ ok: true });
   });
 
   // Only accept same-origin JSON writes; never enable cross-origin access here.
@@ -192,9 +197,12 @@ export function createApp({
   });
 
   app.use(express.json({ limit: '8kb' }));
-  app.use('/api', createPasswordResetRouter({ database, mailer, now, logger }));
+  app.use(
+    '/api',
+    createPasswordResetRouter({ database, mailer, now, logger, maxEntries: rateLimitMaxEntries }),
+  );
 
-  app.post('/api/login', loginLimiter(now), async (request, response) => {
+  app.post('/api/login', loginLimiter(now, rateLimitMaxEntries), async (request, response) => {
     const { username, password } = request.body || {};
 
     if (!validCredentials(username, password)) {
@@ -229,11 +237,15 @@ export function createApp({
     response.json({ user: publicUser(user) });
   });
 
-  app.post('/api/register', loginLimiter(now), async (request, response) => {
-    const profile = readProfile(request.body);
-    const user = await createCustomer(database, profile, request.body.password);
-    response.status(201).json({ user });
-  });
+  app.post(
+    '/api/register',
+    registrationLimiter(now, rateLimitMaxEntries),
+    async (request, response) => {
+      const profile = readProfile(request.body);
+      const user = await createCustomer(database, profile, request.body.password);
+      response.status(201).json({ user });
+    },
+  );
 
   async function requireUser(request, response, next) {
     const token = getSessionToken(request);
@@ -304,12 +316,17 @@ export function createApp({
     response.json({ user });
   });
 
-  app.post('/api/me/password', requireUser, loginLimiter(now), async (request, response) => {
-    const { currentPassword, newPassword } = request.body || {};
-    await changePassword(database, request.user.uid, currentPassword, newPassword);
-    response.clearCookie(COOKIE_NAME, cookieOptions);
-    response.json({ ok: true });
-  });
+  app.post(
+    '/api/me/password',
+    requireUser,
+    loginLimiter(now, rateLimitMaxEntries),
+    async (request, response) => {
+      const { currentPassword, newPassword } = request.body || {};
+      await changePassword(database, request.user.uid, currentPassword, newPassword);
+      response.clearCookie(COOKIE_NAME, cookieOptions);
+      response.json({ ok: true });
+    },
+  );
 
   app.post('/api/logout', async (request, response) => {
     const token = getSessionToken(request);
@@ -361,9 +378,17 @@ export function createApp({
         'admins_aname_lower_unique',
         'staff_sname_lower_unique',
       ];
+      const emailConstraints = [
+        'account_email_unique',
+        'customers_email_lower_unique',
+        'admins_email_lower_unique',
+        'staff_email_lower_unique',
+      ];
       const message = loginConstraints.includes(error.constraint)
         ? '此登入名稱已被使用，請使用其他名稱。'
-        : '此電郵已被使用，請使用其他電郵。';
+        : emailConstraints.includes(error.constraint)
+          ? '此電郵已被使用，請使用其他電郵。'
+          : '提交的資料與現有紀錄重複，請重新確認。';
       return response.status(409).json({ error: message });
     }
 

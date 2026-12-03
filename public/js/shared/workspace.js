@@ -206,10 +206,9 @@ function renderWorkspaceUser(user) {
   }
   if (!workspaceReady) {
     workspaceReady = true;
-    for (const control of document.querySelectorAll(
-      '#workspace form input, #workspace form select, #workspace form button',
-    )) {
+    for (const control of document.querySelectorAll('[data-workspace-locked="true"]')) {
       control.disabled = false;
+      delete control.dataset.workspaceLocked;
     }
   }
   document.getElementById('session-notice').hidden = true;
@@ -305,7 +304,10 @@ export async function initWorkspace(page, options = {}) {
   for (const control of document.querySelectorAll(
     '#workspace form input, #workspace form select, #workspace form button',
   )) {
-    control.disabled = true;
+    if (!control.disabled) {
+      control.disabled = true;
+      control.dataset.workspaceLocked = 'true';
+    }
   }
   const notice = document.getElementById('session-notice');
   notice.textContent = '正在載入帳戶資料…';

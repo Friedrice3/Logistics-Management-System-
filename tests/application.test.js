@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/application.js';
 import { hashPassword, tokenHash } from '../src/auth.js';
+import { readProfile } from '../src/users.js';
 
 const password = 'Test-password-123';
 const passwordHash = await hashPassword(password);
@@ -404,4 +405,132 @@ test('secure deployments set the Secure session cookie', async (t) => {
   const { post } = await startServer(t, undefined, { secureCookies: true });
   const { setCookie } = await logIn(post);
   assert.match(setCookie, /; Secure/i);
+});
+
+test('healthz responds without requiring authentication', async (t) => {
+  const { baseUrl } = await startServer(t);
+  const response = await fetch(baseUrl + '/healthz');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { ok: true });
+});
+
+test('registration rate limit counts successful and duplicate attempts and enforces map bounds with trustProxy', async (t) => {
+  let nextId = 1;
+  const database = {
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql.includes('INSERT INTO lms2.customers')) {
+            return {
+              rowCount: 1,
+              rows: [
+                {
+                  uid: 'C' + nextId++,
+                  uname: 'cust_' + nextId,
+                  fname: 'Chan',
+                  lname: 'Ming',
+                  email: `cust${nextId}@example.invalid`,
+                  phone: '12345678',
+                  location: null,
+                },
+              ],
+            };
+          }
+          return { rowCount: 1, rows: [] };
+        },
+        release() {},
+      };
+    },
+  };
+  let clock = Date.now();
+  const { post } = await startServer(t, database, {
+    now: () => clock,
+    trustProxy: true,
+    rateLimitMaxEntries: 2,
+  });
+  const body = (index) => ({
+    username: `cust_${index}`,
+    familyName: 'Chan',
+    givenName: 'Ming',
+    email: `cust${index}@example.invalid`,
+    phone: '12345678',
+    password,
+  });
+
+  for (let i = 0; i < 10; i++) {
+    const response = await post('/api/register', body(i), { 'X-Forwarded-For': '203.0.113.10' });
+    assert.equal(response.status, 201);
+  }
+  const blocked = await post('/api/register', body(11), { 'X-Forwarded-For': '203.0.113.10' });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '900');
+
+  // A second distinct IP fits within maxEntries = 2, while a third is rejected when the map is full.
+  assert.equal(
+    (await post('/api/register', body(12), { 'X-Forwarded-For': '203.0.113.11' })).status,
+    201,
+  );
+  assert.equal(
+    (await post('/api/register', body(13), { 'X-Forwarded-For': '203.0.113.12' })).status,
+    429,
+  );
+
+  clock += 15 * 60 * 1000 + 1;
+  assert.equal(
+    (await post('/api/register', body(14), { 'X-Forwarded-For': '203.0.113.12' })).status,
+    201,
+  );
+});
+
+test('non-login and non-email 23505 violations return a generic conflict message', async (t) => {
+  const database = {
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql.includes('INSERT INTO lms2.customers')) {
+            throw Object.assign(new Error('duplicate key'), {
+              code: '23505',
+              constraint: 'orders_puuid_key',
+            });
+          }
+          return { rowCount: 1, rows: [] };
+        },
+        release() {},
+      };
+    },
+  };
+  const { post } = await startServer(t, database);
+  const response = await post('/api/register', {
+    username: 'dup_case',
+    familyName: 'Chan',
+    givenName: 'Ming',
+    email: 'dup@example.invalid',
+    phone: '12345678',
+    password,
+  });
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, '提交的資料與現有紀錄重複，請重新確認。');
+});
+
+test('profile validation counts Unicode code points like PostgreSQL varchar limits', () => {
+  const valid = readProfile({
+    username: '😀'.repeat(20),
+    familyName: '😀'.repeat(10),
+    givenName: 'Ming',
+    email: 'unicode@example.invalid',
+    phone: '12345678',
+  });
+  assert.equal(valid.familyName, '😀'.repeat(10));
+  assert.throws(
+    () =>
+      readProfile({
+        username: 'unicode_user',
+        familyName: '😀'.repeat(11),
+        givenName: 'Ming',
+        email: 'unicode@example.invalid',
+        phone: '12345678',
+      }),
+    (error) => error.status === 400,
+  );
 });

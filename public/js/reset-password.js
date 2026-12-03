@@ -2,6 +2,7 @@ import { request } from './shared/api.js';
 import { redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
 
 const token = new URLSearchParams(location.search).get('token');
+if (location.search) history.replaceState(null, '', '/reset-password');
 const form = document.getElementById('reset-form');
 const submit = document.getElementById('reset-submit');
 const feedback = document.getElementById('reset-feedback');
@@ -9,7 +10,10 @@ const status = document.getElementById('reset-status');
 const restart = document.getElementById('reset-restart');
 
 try {
-  await request('/api/reset-password?token=' + encodeURIComponent(token || ''));
+  await request('/api/reset-password/verify', {
+    method: 'POST',
+    body: { token: token || '' },
+  });
   form.hidden = false;
   status.hidden = true;
 } catch (error) {

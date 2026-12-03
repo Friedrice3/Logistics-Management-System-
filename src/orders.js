@@ -2,6 +2,7 @@ import {
   DRIVER_ORDER_LIMIT,
   ORDER_STATUSES,
   accountId,
+  codePointLength,
   mmToCm,
   orderError,
   orderId,
@@ -11,6 +12,13 @@ import {
   readOrderSearch,
   readReturnRequest,
 } from './order-validation.js';
+
+const ACTOR_ROLE_LABELS = { C: '客戶', S: '送貨員', A: '管理員' };
+
+function exceptionActorRole(row) {
+  if (!row.exception_by) return null;
+  return ACTOR_ROLE_LABELS[row.exception_by[0]] || null;
+}
 
 function exceptionActorName(row, role) {
   if (!row.exception_by) return null;
@@ -76,7 +84,8 @@ function publicOrder(row, role) {
       typeof row.within_return_window === 'boolean' ? row.within_return_window : null,
     exceptionReason: row.exception_reason || '',
     exceptionNote: row.exception_note || '',
-    exceptionBy: row.exception_by || null,
+    ...(role === 3 ? { exceptionBy: row.exception_by || null } : {}),
+    exceptionByRole: exceptionActorRole(row),
     exceptionByName: exceptionActorName(row, role),
     package: {
       name: row.package_name,
@@ -168,18 +177,125 @@ export async function listOrders(database, user, query = {}) {
       assigned: counts.rows[0].assigned,
       outForDelivery: counts.rows[0].out_for_delivery,
     };
+  } else if (user.role === 3) {
+    // Admin exception totals cover the whole system, independent of search and pagination.
+    const counts = await database.query(
+      `SELECT count(*) FILTER (WHERE status = 5)::integer AS damaged,
+       count(*) FILTER (WHERE status = 6)::integer AS return_requested
+       FROM lms2.orders
+       WHERE status IN (5, 6)`,
+    );
+    response.exceptionCounts = {
+      damaged: counts.rows[0].damaged,
+      returnRequested: counts.rows[0].return_requested,
+    };
   }
   return response;
 }
 
+function eventActorName(row, role) {
+  if (!row.actor_uid) return null;
+  if (row.actor_uid.startsWith('C')) {
+    return (
+      [row.actor_customer_family_name, row.actor_customer_given_name].filter(Boolean).join(' ') ||
+      row.actor_customer_name ||
+      null
+    );
+  }
+  if (row.actor_uid.startsWith('S')) {
+    if (role === 3) {
+      return (
+        [row.actor_staff_family_name, row.actor_staff_given_name].filter(Boolean).join(' ') || null
+      );
+    }
+    return row.actor_staff_family_name || null;
+  }
+  if (row.actor_uid.startsWith('A')) {
+    return role === 3 ? row.actor_admin_name || null : null;
+  }
+  return null;
+}
+
+function publicOrderEvent(row, role) {
+  return {
+    id: String(row.id),
+    action: row.action,
+    fromStatus: row.from_status === null ? null : Number(row.from_status),
+    toStatus: row.to_status === null ? null : Number(row.to_status),
+    reason: row.reason || '',
+    note: row.note || '',
+    createdAt: row.created_at,
+    actorRole: row.actor_uid ? ACTOR_ROLE_LABELS[row.actor_uid[0]] || null : null,
+    actorName: eventActorName(row, role),
+    ...(role === 3 ? { actorUid: row.actor_uid } : {}),
+  };
+}
+
+export async function getOrderDetails(database, user, id) {
+  if (![1, 3].includes(user.role)) {
+    throw orderError('只有客戶或管理員可以查看訂單詳細資料。', 403);
+  }
+  const oid = orderId(id);
+  const parameters = [oid];
+  const conditions = ['o.oid = $1'];
+  if (user.role === 1) {
+    conditions.push('o.cuid = $2');
+    parameters.push(user.uid);
+  }
+  const result = await database.query(
+    `SELECT o.*, a.adreen, a.name AS recipient_name, a.tel, a.pcode, a.type AS address_type,
+       c.uname AS customer_name, c.fname AS customer_family_name,
+       s.fname AS driver_family_name${user.role === 3 ? ', s.lname AS driver_given_name' : ''},
+       CASE
+         WHEN o.status = 4
+           THEN COALESCE(o.delivered_at, o.up_date, o.cdate) >= now() - interval '7 days'
+         ELSE NULL
+       END AS within_return_window,
+       ec.uname AS exception_customer_name,
+       ec.fname AS exception_customer_family_name,
+       ec.lname AS exception_customer_given_name,
+       es.fname AS exception_staff_family_name${user.role === 3 ? ', es.lname AS exception_staff_given_name, ea.aname AS exception_admin_name' : ''},
+       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height
+     FROM lms2.orders o
+     JOIN lms2.addresses a ON a.uuid = o.auuid
+     JOIN lms2.customers c ON c.uid = o.cuid
+     JOIN lms2.packages p ON p.uuid = o.puuid
+     LEFT JOIN lms2.staff s ON s.uid = o.duid
+     LEFT JOIN lms2.customers ec ON ec.uid = o.exception_by
+     LEFT JOIN lms2.staff es ON es.uid = o.exception_by${user.role === 3 ? '\n     LEFT JOIN lms2.admins ea ON ea.uid = o.exception_by' : ''}
+     WHERE ${conditions.join(' AND ')}`,
+    parameters,
+  );
+  if (!result.rowCount) throw orderError('找不到此訂單。', 404);
+  const events = await database.query(
+    `SELECT e.id, e.action, e.from_status, e.to_status, e.actor_uid, e.reason, e.note,
+       e.created_at,
+       ec.uname AS actor_customer_name,
+       ec.fname AS actor_customer_family_name,
+       ec.lname AS actor_customer_given_name,
+       es.fname AS actor_staff_family_name${user.role === 3 ? ',\n       es.lname AS actor_staff_given_name,\n       ea.aname AS actor_admin_name' : ''}
+     FROM lms2.order_events e
+     LEFT JOIN lms2.customers ec ON ec.uid = e.actor_uid
+     LEFT JOIN lms2.staff es ON es.uid = e.actor_uid${user.role === 3 ? '\n     LEFT JOIN lms2.admins ea ON ea.uid = e.actor_uid' : ''}
+     WHERE e.oid = $1
+     ORDER BY e.created_at DESC, e.id DESC`,
+    [oid],
+  );
+  return {
+    order: publicOrder(result.rows[0], user.role),
+    events: events.rows.map((row) => publicOrderEvent(row, user.role)),
+  };
+}
+
 export async function findCustomers(database, query) {
-  if (typeof query !== 'string' || !query.trim() || query.trim().length > 20)
+  const value = typeof query === 'string' ? query.trim() : '';
+  if (!value || codePointLength(value) > 20)
     throw orderError('請輸入客戶 UID 或登入名稱（最多 20 字）。');
   const result = await database.query(
     `SELECT uid, uname, fname, lname FROM lms2.customers
      WHERE lower(uid) = lower($1) OR lower(uname) LIKE lower($2) ESCAPE '\\'
      ORDER BY uid LIMIT 20`,
-    [query.trim(), '%' + query.trim().replace(/[\\%_]/g, '\\$&') + '%'],
+    [value, '%' + value.replace(/[\\%_]/g, '\\$&') + '%'],
   );
   return result.rows.map((row) => ({
     id: row.uid,
@@ -326,6 +442,30 @@ export async function advanceOrder(database, user, id, action) {
   return { id: oid, status: transition[1], statusName: ORDER_STATUSES[transition[1]] };
 }
 
+async function withTransaction(database, work) {
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function appendOrderEvent(client, { oid, action, fromStatus, toStatus, actorUid, reason, note }) {
+  return client.query(
+    `INSERT INTO lms2.order_events
+       (oid, action, from_status, to_status, actor_uid, reason, note)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [oid, action, fromStatus, toStatus, actorUid, reason || null, note || null],
+  );
+}
+
 export async function reportOrderDamage(database, user, id, body) {
   if (![2, 3].includes(user.role)) {
     throw orderError('只有送貨員或管理員可以回報包裹損壞。', 403);
@@ -333,77 +473,85 @@ export async function reportOrderDamage(database, user, id, body) {
   const oid = orderId(id);
   const { reason } = readDamageReport(body);
   const admin = user.role === 3;
-  const result = await database.query(
-    `UPDATE lms2.orders
-     SET status = 5, exception_reason = $1, exception_note = NULL, exception_by = $2
-     WHERE oid = $3${admin ? ' AND status IN (1, 2, 3)' : ' AND duid = $4 AND status IN (2, 3)'}
-     RETURNING oid`,
-    admin ? [reason, user.uid, oid] : [reason, user.uid, oid, user.uid],
-  );
-  if (!result.rowCount) {
-    const visible = await database.query(
-      admin
-        ? 'SELECT status FROM lms2.orders WHERE oid = $1'
-        : 'SELECT status FROM lms2.orders WHERE oid = $1 AND duid = $2',
-      admin ? [oid] : [oid, user.uid],
+  return withTransaction(database, async (client) => {
+    const target = await client.query(
+      'SELECT oid, duid, status FROM lms2.orders WHERE oid = $1 FOR UPDATE',
+      [oid],
     );
-    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
-    throw orderError('訂單狀態已變更，請重新整理。', 409);
-  }
-  return { id: oid, status: 5, statusName: ORDER_STATUSES[5] };
+    if (!target.rowCount) throw orderError('找不到此訂單。', 404);
+    const order = target.rows[0];
+    if (!admin && order.duid !== user.uid) throw orderError('找不到此訂單。', 404);
+    const fromStatus = Number(order.status);
+    if (!(admin ? [1, 2, 3] : [2, 3]).includes(fromStatus)) {
+      throw orderError('訂單狀態已變更，請重新整理。', 409);
+    }
+    const result = await client.query(
+      `UPDATE lms2.orders
+       SET status = 5, exception_reason = $1, exception_note = NULL, exception_by = $2
+       WHERE oid = $3 AND status = $4
+       RETURNING oid`,
+      [reason, user.uid, oid, fromStatus],
+    );
+    if (!result.rowCount) throw orderError('訂單狀態已變更，請重新整理。', 409);
+    await appendOrderEvent(client, {
+      oid,
+      action: 'damage_reported',
+      fromStatus,
+      toStatus: 5,
+      actorUid: user.uid,
+      reason,
+      note: null,
+    });
+    return { id: oid, status: 5, statusName: ORDER_STATUSES[5] };
+  });
 }
 
 export async function requestOrderReturn(database, user, id, body) {
   if (user.role !== 1) throw orderError('只有客戶可以申請退件。', 403);
   const oid = orderId(id);
-  const reason = readReturnRequest(body);
-  const result = await database.query(
-    `WITH target AS (
-       SELECT oid, cuid, status,
+  // Validate the general 300-character limit before locking the order. The
+  // over-7-day minimum is checked again only after the database decides the window.
+  const requestedReason = readReturnRequest(body);
+  return withTransaction(database, async (client) => {
+    const target = await client.query(
+      `SELECT oid, cuid, status, exception_reason,
          COALESCE(delivered_at, up_date, cdate) >= now() - interval '7 days'
            AS within_seven_days
        FROM lms2.orders
        WHERE oid = $1
-     )
-     UPDATE lms2.orders o
-     SET status = 6,
-       exception_reason = CASE
-         WHEN t.within_seven_days THEN COALESCE(NULLIF($2, ''), '7天無理由退件')
-         ELSE $2
-       END,
-       exception_note = NULL,
-       exception_by = $3
-     FROM target t
-     WHERE o.oid = t.oid
-       AND o.cuid = $4
-       AND o.status = 4
-       AND (t.within_seven_days OR char_length($2) >= 10)
-     RETURNING o.oid, t.within_seven_days`,
-    [oid, reason, user.uid, user.uid],
-  );
-  if (result.rowCount) {
+       FOR UPDATE`,
+      [oid],
+    );
+    if (!target.rowCount || target.rows[0].cuid !== user.uid) {
+      throw orderError('找不到此訂單。', 404);
+    }
+    const order = target.rows[0];
+    if (Number(order.status) !== 4) {
+      throw orderError('只有已送達的訂單可以申請退件。', 409);
+    }
+    const within = order.within_seven_days === true;
+    const reason = within
+      ? requestedReason || '7天無理由退件'
+      : readReturnRequest(body, { requireDetailedReason: true });
+    const result = await client.query(
+      `UPDATE lms2.orders
+       SET status = 6, exception_reason = $1, exception_note = NULL, exception_by = $2
+       WHERE oid = $3 AND cuid = $4 AND status = 4
+       RETURNING oid`,
+      [reason, user.uid, oid, user.uid],
+    );
+    if (!result.rowCount) throw orderError('訂單狀態已變更，請重新整理。', 409);
+    await appendOrderEvent(client, {
+      oid,
+      action: 'return_requested',
+      fromStatus: 4,
+      toStatus: 6,
+      actorUid: user.uid,
+      reason,
+      note: null,
+    });
     return { id: oid, status: 6, statusName: ORDER_STATUSES[6] };
-  }
-
-  const target = await database.query(
-    `SELECT cuid, status,
-       COALESCE(delivered_at, up_date, cdate) >= now() - interval '7 days'
-         AS within_seven_days
-     FROM lms2.orders
-     WHERE oid = $1`,
-    [oid],
-  );
-  if (!target.rowCount || target.rows[0].cuid !== user.uid) {
-    throw orderError('找不到此訂單。', 404);
-  }
-  if (Number(target.rows[0].status) !== 4) {
-    throw orderError('只有已送達的訂單可以申請退件。', 409);
-  }
-  if (!target.rows[0].within_seven_days) {
-    // Reuse the validator so the over-7-days message stays consistent.
-    readReturnRequest(body, { requireDetailedReason: true });
-  }
-  throw orderError('訂單狀態已變更，請重新整理。', 409);
+  });
 }
 
 export async function resolveOrderException(database, user, id, body) {
@@ -412,17 +560,34 @@ export async function resolveOrderException(database, user, id, body) {
   const { action, note } = readExceptionResolution(body);
   const confirming = action === 'confirm_return';
   const status = confirming ? 7 : 4;
-  const result = await database.query(
-    `UPDATE lms2.orders
-     SET status = $1, exception_note = $2, exception_by = $3
-     WHERE oid = $4 AND ${confirming ? 'status IN (5, 6)' : 'status = 6'}
-     RETURNING oid`,
-    [status, note || null, user.uid, oid],
-  );
-  if (!result.rowCount) {
-    const visible = await database.query('SELECT status FROM lms2.orders WHERE oid = $1', [oid]);
-    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
-    throw orderError('訂單狀態已變更，請重新整理。', 409);
-  }
-  return { id: oid, status, statusName: ORDER_STATUSES[status] };
+  return withTransaction(database, async (client) => {
+    const target = await client.query(
+      'SELECT oid, status, exception_reason FROM lms2.orders WHERE oid = $1 FOR UPDATE',
+      [oid],
+    );
+    if (!target.rowCount) throw orderError('找不到此訂單。', 404);
+    const order = target.rows[0];
+    const fromStatus = Number(order.status);
+    if (!(confirming ? [5, 6] : [6]).includes(fromStatus)) {
+      throw orderError('訂單狀態已變更，請重新整理。', 409);
+    }
+    const result = await client.query(
+      `UPDATE lms2.orders
+       SET status = $1, exception_note = $2, exception_by = $3
+       WHERE oid = $4 AND status = $5
+       RETURNING oid`,
+      [status, note || null, user.uid, oid, fromStatus],
+    );
+    if (!result.rowCount) throw orderError('訂單狀態已變更，請重新整理。', 409);
+    await appendOrderEvent(client, {
+      oid,
+      action: confirming ? 'return_confirmed' : 'return_rejected',
+      fromStatus,
+      toStatus: status,
+      actorUid: user.uid,
+      reason: order.exception_reason || null,
+      note: note || null,
+    });
+    return { id: oid, status, statusName: ORDER_STATUSES[status] };
+  });
 }

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   listOrders,
+  getOrderDetails,
   findCustomers,
   customerAddresses,
   createOrder,
@@ -49,6 +50,11 @@ export function createOrderRouter({ database, requireUser }) {
   );
   router.get('/available-drivers', admin, async (req, res) =>
     res.json({ drivers: await availableDrivers(database) }),
+  );
+  // Keep this after the literal /customers and /available-drivers routes so
+  // those paths are not interpreted as order IDs.
+  router.get('/:id', async (req, res) =>
+    res.json(await getOrderDetails(database, req.user, req.params.id)),
   );
   router.post('/:id/assign', admin, async (req, res) =>
     res.json({ order: await assignOrder(database, req.params.id, req.body?.driverId) }),

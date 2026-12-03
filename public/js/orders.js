@@ -1,7 +1,13 @@
 import { request } from './shared/api.js';
 import { initWorkspace, redirectToLogin, roleDetails, showFeedback } from './shared/workspace.js';
 import { initOrderForms } from './orders/forms.js';
-import { renderOrders, renderDriverCounts, showOrderDetails } from './orders/view.js';
+import {
+  renderOrders,
+  renderDriverCounts,
+  renderExceptionCounts,
+  showOrderDetails,
+  statusLabels,
+} from './orders/view.js';
 
 const get = (id) => document.getElementById(id);
 const feedback = get('order-feedback');
@@ -38,6 +44,7 @@ async function loadOrders() {
     ordersById = new Map(data.orders.map((order) => [order.id, order]));
     renderOrders(data.orders, currentUser.role);
     renderDriverCounts(data.driverCounts);
+    renderExceptionCounts(data.exceptionCounts);
     page = data.page;
     lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
     get('orders-table-wrap').hidden = data.orders.length === 0;
@@ -55,6 +62,7 @@ async function loadOrders() {
   } catch (error) {
     if (requestRevision === revision) {
       renderDriverCounts();
+      renderExceptionCounts();
       onError(error);
     }
   } finally {
@@ -72,9 +80,11 @@ async function loadOrders() {
 
 const forms = initOrderForms({
   onError,
-  async onSaved(message) {
-    // New orders remain visible even if a previous search would exclude them.
-    clearSearch();
+  onStale: loadOrders,
+  async onSaved(message, { resetSearch = false } = {}) {
+    // Only a newly created order resets the filter; processing an exception
+    // keeps the Admin on the same status page for the next item.
+    if (resetSearch) clearSearch();
     showFeedback(feedback, message, true);
     await loadOrders();
   },
@@ -97,12 +107,43 @@ function updateSearchInput() {
   queryInput.placeholder =
     { orderId: '輸入完整訂單號', customerId: '例如 C1', driverId: '例如 S1' }[field.value] || '';
 }
+function updateExceptionCardSelection() {
+  const activeStatus = search.field === 'status' ? search.q : '';
+  for (const button of document.querySelectorAll(
+    '#admin-exception-counts button[data-exception-status]',
+  )) {
+    const active = activeStatus === button.dataset.exceptionStatus;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function updateStatusOptions(role) {
+  const selected = statusInput.value;
+  const entries = [
+    ['', '全部狀態'],
+    ...Object.entries(statusLabels).filter(([code]) => !(role === 2 && code === '1')),
+  ];
+  statusInput.replaceChildren(
+    ...entries.map(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }),
+  );
+  if (entries.some(([value]) => value === selected)) {
+    statusInput.value = selected;
+  }
+}
+
 function clearSearch() {
   get('order-search-form').reset();
   field.value = 'orderId';
   updateSearchInput();
   search = { field: 'orderId', q: '' };
   page = 1;
+  updateExceptionCardSelection();
 }
 field.addEventListener('change', updateSearchInput);
 get('order-search-form').addEventListener('submit', (event) => {
@@ -112,11 +153,29 @@ get('order-search-form').addEventListener('submit', (event) => {
     q: field.value === 'status' ? statusInput.value : queryInput.value.trim(),
   };
   page = 1;
+  updateExceptionCardSelection();
   showFeedback(feedback, '');
   loadOrders();
 });
 get('order-search-clear').addEventListener('click', () => {
   clearSearch();
+  showFeedback(feedback, '');
+  loadOrders();
+});
+get('admin-exception-counts').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-exception-status]');
+  if (!button || currentUser?.role !== 3) return;
+  const targetStatus = button.dataset.exceptionStatus;
+  if (search.field === 'status' && search.q === targetStatus) {
+    clearSearch();
+  } else {
+    field.value = 'status';
+    statusInput.value = targetStatus;
+    updateSearchInput();
+    search = { field: 'status', q: targetStatus };
+    page = 1;
+    updateExceptionCardSelection();
+  }
   showFeedback(feedback, '');
   loadOrders();
 });
@@ -144,7 +203,7 @@ get('order-table-body').addEventListener('click', async (event) => {
     const row = event.target.closest('tr[data-order-id]');
     if (row && currentUser.role !== 2) {
       const order = ordersById.get(row.dataset.orderId);
-      if (order) showOrderDetails(order);
+      if (order) showOrderDetails(order, { onError });
     }
     return;
   }
@@ -152,7 +211,7 @@ get('order-table-body').addEventListener('click', async (event) => {
   const order = ordersById.get(button.dataset.orderId);
   if (!order) return;
   const action = button.dataset.action;
-  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order);
+  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order, { onError });
   if (action === 'assign' && currentUser.role === 3) return forms.showAssign(order);
   if (action === 'damage' && [2, 3].includes(currentUser.role)) return forms.showDamage(order);
   if (action === 'return-request' && currentUser.role === 1) return forms.showReturn(order);
@@ -197,10 +256,13 @@ await initWorkspace('orders', {
     forms.setRole(user.role);
     get('driver-order-counts').hidden = user.role !== 2;
     get('orders-plan-route').hidden = user.role !== 2;
+    get('admin-exception-counts').hidden = user.role !== 3;
+    updateStatusOptions(user.role);
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {
       renderDriverCounts();
+      renderExceptionCounts();
       const options = [
         ['orderId', '訂單號'],
         ...(user.role === 3

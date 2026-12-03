@@ -363,14 +363,44 @@ test(
         const damagedForAdmin = (await call('/api/orders?field=orderId&q=' + damagedId, a)).data
           .orders[0];
         assert.equal(damagedForAdmin.exceptionByName, 'Chan Test');
+        assert.equal(damagedForAdmin.exceptionByRole, '送貨員');
+        assert.equal(damagedForAdmin.exceptionBy, otherDriver.id);
         const damagedForCustomer = (await call('/api/orders?field=orderId&q=' + damagedId, c)).data
           .orders[0];
         assert.equal(damagedForCustomer.exceptionByName, 'Chan');
+        assert.equal(damagedForCustomer.exceptionByRole, '送貨員');
+        assert.equal(Object.hasOwn(damagedForCustomer, 'exceptionBy'), false);
         assert.equal(JSON.stringify(damagedForCustomer).includes('driver_two'), false);
+        assert.equal(JSON.stringify(damagedForCustomer).includes(otherDriver.id), false);
         assert.equal(
           (await listDrivers(database)).find((row) => row.id === otherDriver.id).activeOrderCount,
           0,
         );
+
+        const damagedDetailForAdmin = await call(`/api/orders/${damagedId}`, a);
+        assert.equal(damagedDetailForAdmin.status, 200);
+        assert.equal(damagedDetailForAdmin.data.order.exceptionBy, otherDriver.id);
+        assert.deepEqual(
+          damagedDetailForAdmin.data.events.map((event) => event.action),
+          ['damage_reported'],
+        );
+        assert.equal(damagedDetailForAdmin.data.events[0].actorUid, otherDriver.id);
+        assert.equal(damagedDetailForAdmin.data.events[0].actorRole, '送貨員');
+        assert.equal(damagedDetailForAdmin.data.events[0].actorName, 'Chan Test');
+        const damagedDetailForCustomer = await call(`/api/orders/${damagedId}`, c);
+        assert.equal(damagedDetailForCustomer.status, 200);
+        assert.equal(Object.hasOwn(damagedDetailForCustomer.data.order, 'exceptionBy'), false);
+        assert.equal(damagedDetailForCustomer.data.order.exceptionByName, 'Chan');
+        assert.equal(damagedDetailForCustomer.data.order.exceptionByRole, '送貨員');
+        assert.deepEqual(
+          damagedDetailForCustomer.data.events.map((event) => event.action),
+          ['damage_reported'],
+        );
+        assert.equal(damagedDetailForCustomer.data.events[0].actorRole, '送貨員');
+        assert.equal(damagedDetailForCustomer.data.events[0].actorName, 'Chan');
+        assert.equal(Object.hasOwn(damagedDetailForCustomer.data.events[0], 'actorUid'), false);
+        assert.equal(JSON.stringify(damagedDetailForCustomer.data).includes(otherDriver.id), false);
+        assert.equal((await call(`/api/orders/${damagedId}`, d2)).status, 403);
         for (const cookie of [c, d2]) {
           assert.equal(
             (
@@ -404,6 +434,45 @@ test(
             })
           ).status,
           409,
+        );
+        const damagedHistory = (await call(`/api/orders/${damagedId}`, a)).data.events;
+        assert.deepEqual(
+          damagedHistory.map((event) => event.action),
+          ['return_confirmed', 'damage_reported'],
+        );
+        assert.equal(
+          damagedHistory[0].actorUid,
+          (await database.query("SELECT uid FROM lms2.admins WHERE aname = 'admin_test'")).rows[0]
+            .uid,
+        );
+        assert.equal(damagedHistory[1].reason, '外箱破損');
+
+        const unassignedId = (await call('/api/orders', a, { ...payload, addressId })).data.order
+          .id;
+        assert.equal(
+          (
+            await call(`/api/orders/${unassignedId}/damage`, a, {
+              reason: '未指派即發現損壞',
+            })
+          ).data.order.status,
+          5,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${unassignedId}/resolve-exception`, a, {
+              action: 'confirm_return',
+              note: '已回收',
+            })
+          ).data.order.status,
+          7,
+        );
+        const unassignedHistory = (await call(`/api/orders/${unassignedId}`, a)).data.events;
+        assert.deepEqual(
+          unassignedHistory.map((event) => [event.action, event.fromStatus, event.toStatus]),
+          [
+            ['return_confirmed', 5, 7],
+            ['damage_reported', 1, 5],
+          ],
         );
 
         const returnedId = (await call('/api/orders', a, { ...payload, addressId })).data.order.id;
@@ -473,10 +542,12 @@ test(
           false,
         );
         assert.equal((await call(`/api/orders/${returnedId}/return-request`, c, {})).status, 400);
+        const nineEmoji = '😀'.repeat(9);
+        const tenEmoji = '😀'.repeat(10);
         assert.equal(
           (
             await call(`/api/orders/${returnedId}/return-request`, c, {
-              reason: '123456789',
+              reason: nineEmoji,
             })
           ).status,
           400,
@@ -484,26 +555,42 @@ test(
         assert.equal(
           (
             await call(`/api/orders/${returnedId}/return-request`, c, {
-              reason: '1234567890',
+              reason: '😀'.repeat(301),
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(`/api/orders/${returnedId}/return-request`, c, {
+              reason: tenEmoji,
             })
           ).data.order.status,
           6,
         );
-        assert.equal(
-          (
-            await call(`/api/orders/${returnedId}/resolve-exception`, a, {
-              action: 'confirm_return',
-              note: '已收回',
-            })
-          ).data.order.status,
-          7,
+        const returnedException = await call(`/api/orders/${returnedId}/resolve-exception`, a, {
+          action: 'confirm_return',
+          note: '已收回',
+        });
+        assert.equal(returnedException.data.order.status, 7);
+        const returnedHistory = (await call(`/api/orders/${returnedId}`, a)).data.events;
+        assert.deepEqual(
+          returnedHistory.map((event) => event.action),
+          ['return_confirmed', 'return_requested', 'return_rejected', 'return_requested'],
         );
+        assert.equal(returnedHistory[1].reason, tenEmoji);
+        const returnedHistoryForCustomer = (await call(`/api/orders/${returnedId}`, c)).data;
+        assert.equal(Object.hasOwn(returnedHistoryForCustomer.order, 'exceptionBy'), false);
+        for (const event of returnedHistoryForCustomer.events)
+          assert.equal(Object.hasOwn(event, 'actorUid'), false);
         const resolvedForAdmin = (await call('/api/orders?field=orderId&q=' + returnedId, a)).data
           .orders[0];
         assert.equal(resolvedForAdmin.exceptionByName, 'admin_test');
+        assert.equal(resolvedForAdmin.exceptionByRole, '管理員');
         const resolvedForCustomer = (await call('/api/orders?field=orderId&q=' + returnedId, c))
           .data.orders[0];
         assert.equal(resolvedForCustomer.exceptionByName, null);
+        assert.equal(resolvedForCustomer.exceptionByRole, '管理員');
         assert.equal(JSON.stringify(resolvedForCustomer).includes('admin_test'), false);
       },
     );

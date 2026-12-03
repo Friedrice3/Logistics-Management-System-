@@ -211,21 +211,31 @@ CREATE TABLE lms2.orders (
   duid varchar(19) REFERENCES lms2.staff(uid),
   auuid uuid NOT NULL REFERENCES lms2.addresses(uuid),
   puuid uuid NOT NULL UNIQUE REFERENCES lms2.packages(uuid),
-  status smallint NOT NULL DEFAULT 1 CHECK (status IN (1, 2, 3, 4, 5, 6, 7)),
+  status smallint NOT NULL DEFAULT 1,
   cdate timestamptz NOT NULL DEFAULT now(),
   up_date timestamptz,
   delivered_at timestamptz,
   exception_reason varchar(300),
   exception_note varchar(300),
   exception_by varchar(19),
+  CONSTRAINT orders_status_check CHECK (status IN (1, 2, 3, 4, 5, 6, 7)),
   CONSTRAINT orders_driver_status_check CHECK (
     (status = 1 AND duid IS NULL)
     OR (status IN (2, 3, 4, 6) AND duid IS NOT NULL)
     OR (status IN (5, 7))
+  ),
+  CONSTRAINT orders_exception_by_fkey FOREIGN KEY (exception_by)
+    REFERENCES lms2.passwords(uid) ON DELETE SET NULL,
+  CONSTRAINT orders_exception_reason_required_check CHECK (
+    status NOT IN (5, 6)
+    OR (exception_reason IS NOT NULL AND length(btrim(exception_reason)) > 0)
   )
 );
 CREATE INDEX orders_cuid_idx ON lms2.orders (cuid);
 CREATE INDEX orders_duid_status_idx ON lms2.orders (duid, status);
+CREATE INDEX orders_pending_exception_idx
+  ON lms2.orders (status, cdate DESC, oid DESC)
+  WHERE status IN (5, 6);
 
 CREATE FUNCTION lms2.set_order_updated_time()
 RETURNS trigger
@@ -241,6 +251,22 @@ $function$;
 CREATE TRIGGER orders_updated_time
 BEFORE UPDATE ON lms2.orders
 FOR EACH ROW EXECUTE FUNCTION lms2.set_order_updated_time();
+
+-- Append-only history for every damage report, return request and review.
+CREATE TABLE lms2.order_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  oid bigint NOT NULL REFERENCES lms2.orders(oid) ON DELETE CASCADE,
+  action text NOT NULL
+    CHECK (action IN ('damage_reported', 'return_requested', 'return_confirmed', 'return_rejected')),
+  from_status smallint,
+  to_status smallint,
+  actor_uid varchar(19) NOT NULL REFERENCES lms2.passwords(uid),
+  reason varchar(300),
+  note varchar(300),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX order_events_oid_created_idx
+  ON lms2.order_events (oid, created_at DESC, id DESC);
 
 -- Browser clients use the Node.js backend, not direct Data API table access.
 REVOKE ALL ON ALL TABLES IN SCHEMA lms2 FROM PUBLIC, anon, authenticated;

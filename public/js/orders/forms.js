@@ -1,7 +1,7 @@
 import { request } from '../shared/api.js';
 import { setFormBusy, showFeedback } from '../shared/workspace.js';
 import { openDrawer } from '../shared/drawers.js';
-import { deliveryLabels, exceptionActorLabel, statusLabels } from './view.js';
+import { deliveryLabels, exceptionActorLabel, formatDate, statusLabels } from './view.js';
 
 const get = (id) => document.getElementById(id);
 function option(value, label) {
@@ -11,7 +11,7 @@ function option(value, label) {
   return item;
 }
 
-export function initOrderForms({ onSaved, onError }) {
+export function initOrderForms({ onSaved, onError, onStale }) {
   const create = get('order-create-dialog');
   const form = get('order-create-form');
   const submit = get('order-create-submit');
@@ -83,8 +83,8 @@ export function initOrderForms({ onSaved, onError }) {
     exceptionId = null;
   });
   exceptionText.addEventListener('input', () => {
-    exceptionCount.textContent = String(exceptionText.value.length);
-    exceptionText.setCustomValidity('');
+    const trimmed = exceptionText.value.trim();
+    exceptionCount.textContent = String([...trimmed].length);
   });
   get('order-details-form').addEventListener('submit', (event) => event.preventDefault());
 
@@ -231,7 +231,7 @@ export function initOrderForms({ onSaved, onError }) {
       const { order } = await request('/api/orders', { method: 'POST', body });
       create.close();
       form.reset();
-      await onSaved(`已建立訂單 ${order.id}，可稍後指派送貨員。`);
+      await onSaved(`已建立訂單 ${order.id}，可稍後指派送貨員。`, { resetSearch: true });
     } catch (error) {
       onError(error, feedback);
     } finally {
@@ -257,6 +257,7 @@ export function initOrderForms({ onSaved, onError }) {
       await onSaved(`已將訂單 ${assignId} 指派給 ${driverId}。`);
     } catch (error) {
       onError(error, assignFeedback);
+      if ((error.status === 409 || error.status === 404) && onStale) await onStale();
     } finally {
       assignBusy = false;
       setFormBusy(assignForm, assignSubmit, false, '確認指派', '指派中…');
@@ -292,7 +293,9 @@ export function initOrderForms({ onSaved, onError }) {
     exceptionSubmitLabel = submitLabel;
     exceptionHeading.textContent = heading;
     exceptionDescription.textContent = `訂單 #${order.id} · ${order.address}`;
-    exceptionSummary.textContent = `目前狀態：${statusLabels[order.status] || '未知狀態'}`;
+    const summary = [`目前狀態：${statusLabels[order.status] || '未知狀態'}`];
+    if (order.deliveredAt) summary.push(`送達時間：${formatDate(order.deliveredAt)}`);
+    exceptionSummary.textContent = summary.join(' · ');
     const hasContext = Boolean(contextBody?.trim());
     exceptionContext.hidden = !hasContext;
     exceptionContextLabel.textContent = hasContext ? contextLabel : '';
@@ -304,7 +307,6 @@ export function initOrderForms({ onSaved, onError }) {
     exceptionText.placeholder = placeholder;
     exceptionText.required = required;
     exceptionText.minLength = minLength;
-    exceptionText.setCustomValidity('');
     exceptionCount.textContent = '0';
     exceptionSubmit.textContent = submitLabel;
     showFeedback(exceptionFeedback, '');
@@ -316,6 +318,7 @@ export function initOrderForms({ onSaved, onError }) {
     event.preventDefault();
     if (![1, 2, 3].includes(role) || exceptionBusy || !exceptionId || !exceptionMode) return;
     const message = exceptionText.value.trim();
+    const length = [...message].length;
     if (exceptionRequired && !message) {
       showFeedback(
         exceptionFeedback,
@@ -326,7 +329,20 @@ export function initOrderForms({ onSaved, onError }) {
       exceptionText.focus();
       return;
     }
-    if (message.length < exceptionMinLength) {
+    if (length > 300) {
+      const label =
+        exceptionMode === 'return-request'
+          ? '退件原因'
+          : exceptionMode === 'damage'
+            ? '損壞原因'
+            : exceptionMode === 'reject_return'
+              ? '拒絕原因'
+              : '處理備註';
+      showFeedback(exceptionFeedback, `${label}最多 300 字。`);
+      exceptionText.focus();
+      return;
+    }
+    if (length < exceptionMinLength) {
       showFeedback(
         exceptionFeedback,
         exceptionMode === 'return-request'
@@ -372,6 +388,7 @@ export function initOrderForms({ onSaved, onError }) {
       }
     } catch (error) {
       onError(error, exceptionFeedback);
+      if ((error.status === 409 || error.status === 404) && onStale) await onStale();
     } finally {
       exceptionBusy = false;
       setFormBusy(exceptionForm, exceptionSubmit, false, exceptionSubmitLabel, '提交中…');

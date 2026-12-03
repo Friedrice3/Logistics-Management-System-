@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { hashPassword, tokenHash } from './auth.js';
+import { createFixedWindowLimiter } from './rate-limit.js';
 import { ACCOUNT_QUERY, validateNewPassword } from './users.js';
 
 const TOKEN_SECONDS = 15 * 60;
@@ -102,29 +103,23 @@ export async function resetPassword(database, token, newPassword) {
   }
 }
 
-function rateLimit(maximum, now) {
-  const requests = new Map();
-  return (req, res, next) => {
-    const timestamp = now();
-    for (const [ip, entry] of requests) if (entry.until <= timestamp) requests.delete(ip);
-    const entry = requests.get(req.ip) || { count: 0, until: timestamp + 15 * 60 * 1000 };
-    if (entry.count >= maximum) {
-      res.set('Retry-After', String(Math.ceil((entry.until - timestamp) / 1000)));
-      return res.status(429).json({ error: '申請或嘗試次數過多，請稍後再試。' });
-    }
-    entry.count++;
-    requests.set(req.ip, entry);
-    next();
-  };
+function rateLimit(maximum, now, maxEntries) {
+  return createFixedWindowLimiter({
+    maximum,
+    windowMs: 15 * 60 * 1000,
+    maxEntries,
+    now,
+    message: '申請或嘗試次數過多，請稍後再試。',
+  });
 }
 
-export function createPasswordResetRouter({ database, mailer, now, logger }) {
+export function createPasswordResetRouter({ database, mailer, now, logger, maxEntries }) {
   const router = Router();
-  router.post('/forgot-password', rateLimit(5, now), (req, res) => {
+  router.post('/forgot-password', rateLimit(5, now, maxEntries), (req, res) => {
     const value = req.body?.email;
     if (
       typeof value !== 'string' ||
-      value.trim().length > 100 ||
+      [...value.trim()].length > 100 ||
       !/^[^\s@]+@[^\s@]+$/.test(value.trim())
     ) {
       return res.status(400).json({ error: '請輸入有效的電郵地址。' });
@@ -136,9 +131,9 @@ export function createPasswordResetRouter({ database, mailer, now, logger }) {
       logger.error('Password reset request failed:', error.code || error.name);
     });
   });
-  const attempts = rateLimit(20, now);
-  router.get('/reset-password', attempts, async (req, res) => {
-    await validateResetToken(database, req.query.token);
+  const attempts = rateLimit(20, now, maxEntries);
+  router.post('/reset-password/verify', attempts, async (req, res) => {
+    await validateResetToken(database, req.body?.token);
     res.json({ valid: true });
   });
   router.post('/reset-password', attempts, async (req, res) => {
