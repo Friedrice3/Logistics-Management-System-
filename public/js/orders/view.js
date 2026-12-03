@@ -1,3 +1,4 @@
+import { request } from '../shared/api.js';
 import { openDrawer } from '../shared/drawers.js';
 
 export const statusLabels = {
@@ -16,6 +17,12 @@ export function renderDriverCounts(counts) {
   document.getElementById('driver-delivery-count').textContent = counts?.outForDelivery ?? '—';
 }
 
+export function renderExceptionCounts(counts) {
+  document.getElementById('admin-damaged-count').textContent = counts?.damaged ?? '—';
+  document.getElementById('admin-return-requested-count').textContent =
+    counts?.returnRequested ?? '—';
+}
+
 export function formatDate(value) {
   return value
     ? new Date(value).toLocaleString('zh-HK', { timeZone: 'Asia/Hong_Kong' })
@@ -30,13 +37,18 @@ function driverLabel(order) {
 const actorRoleLabels = { C: '客戶', S: '送貨員', A: '管理員' };
 
 export function exceptionActorLabel(order) {
-  if (!order.exceptionBy) return '';
-  const roleLabel = actorRoleLabels[order.exceptionBy[0]] || '';
+  const roleLabel = order.exceptionByRole || actorRoleLabels[order.exceptionBy?.[0]] || '';
   const name = order.exceptionByName?.trim();
-  if (roleLabel && name) return `${roleLabel} ${name} (${order.exceptionBy})`;
-  if (roleLabel) return `${roleLabel} (${order.exceptionBy})`;
-  if (name) return `${name} (${order.exceptionBy})`;
-  return order.exceptionBy;
+  // Only the Admin response includes exceptionBy; Customers never see internal UIDs.
+  if (order.exceptionBy) {
+    if (roleLabel && name) return `${roleLabel} ${name} (${order.exceptionBy})`;
+    if (roleLabel) return `${roleLabel} (${order.exceptionBy})`;
+    if (name) return `${name} (${order.exceptionBy})`;
+    return order.exceptionBy;
+  }
+  if (roleLabel && name) return `${roleLabel} ${name}`;
+  if (roleLabel) return roleLabel;
+  return name || '';
 }
 
 function customerLabel(order) {
@@ -135,7 +147,107 @@ const exceptionDescriptions = {
   7: '退件已完成。',
 };
 
-export function showOrderDetails(order) {
+const eventActionLabels = {
+  damage_reported: '回報包裹損壞',
+  return_requested: '申請退件',
+  return_confirmed: '確認完成退貨',
+  return_rejected: '拒絕退件',
+};
+
+let detailRevision = 0;
+const detailsDialog = document.getElementById('order-details-dialog');
+detailsDialog.addEventListener('close', () => {
+  detailRevision++;
+});
+
+function historyMessage(message) {
+  const item = document.createElement('li');
+  item.className = 'order-history-empty';
+  item.textContent = message;
+  return item;
+}
+
+function eventActorLabel(event) {
+  const roleLabel = event.actorRole || '';
+  const name = event.actorName?.trim();
+  if (event.actorUid) {
+    if (roleLabel && name) return `${roleLabel} ${name} (${event.actorUid})`;
+    if (roleLabel) return `${roleLabel} (${event.actorUid})`;
+    if (name) return `${name} (${event.actorUid})`;
+    return event.actorUid;
+  }
+  if (roleLabel && name) return `${roleLabel} ${name}`;
+  if (roleLabel) return roleLabel;
+  return name || '';
+}
+
+function renderOrderHistory(events) {
+  const list = document.getElementById('order-detail-history');
+  if (!events.length) {
+    list.replaceChildren(historyMessage('尚無異常處理歷程。'));
+    return;
+  }
+  const items = events.map((event) => {
+    const item = document.createElement('li');
+    item.className = 'order-history-item';
+    const heading = document.createElement('div');
+    heading.className = 'order-history-heading';
+    const title = document.createElement('strong');
+    title.textContent = eventActionLabels[event.action] || '異常處理';
+    const time = document.createElement('time');
+    if (event.createdAt) time.dateTime = event.createdAt;
+    time.textContent = formatDate(event.createdAt);
+    heading.append(title, time);
+
+    const meta = document.createElement('p');
+    meta.className = 'order-history-meta';
+    const actor = eventActorLabel(event);
+    meta.textContent =
+      `狀態：${statusLabels[event.fromStatus] || '未知'} → ${
+        statusLabels[event.toStatus] || '未知'
+      }` + (actor ? ` · 處理人：${actor}` : '');
+
+    item.append(heading, meta);
+    if (event.reason) {
+      const reason = document.createElement('p');
+      reason.className = 'order-history-reason';
+      reason.textContent = `原因：${event.reason}`;
+      item.append(reason);
+    }
+    if (event.note) {
+      const note = document.createElement('p');
+      note.className = 'order-history-note';
+      note.textContent = `備註：${event.note}`;
+      item.append(note);
+    }
+    return item;
+  });
+  list.replaceChildren(...items);
+}
+
+async function loadOrderHistory(orderId, revision, onError) {
+  const list = document.getElementById('order-detail-history');
+  const panel = document.getElementById('order-details-panel-3');
+  panel.setAttribute('aria-busy', 'true');
+  list.replaceChildren(historyMessage('正在載入異常處理歷程…'));
+  try {
+    const data = await request('/api/orders/' + encodeURIComponent(orderId));
+    if (revision !== detailRevision || !detailsDialog.open) return;
+    renderOrderHistory(data.events || []);
+  } catch (error) {
+    if (revision !== detailRevision || !detailsDialog.open) return;
+    if (error.status === 401) {
+      onError?.(error);
+      return;
+    }
+    list.replaceChildren(historyMessage(error.message || '無法載入異常處理歷程。'));
+  } finally {
+    if (revision === detailRevision && detailsDialog.open) panel.removeAttribute('aria-busy');
+  }
+}
+
+export function showOrderDetails(order, { onError } = {}) {
+  const revision = ++detailRevision;
   const overview = [
     ['送貨員', driverLabel(order)],
     ['客戶', customerLabel(order)],
@@ -143,7 +255,8 @@ export function showOrderDetails(order) {
     ['最後更新', formatDate(order.updatedAt)],
   ];
   if (order.deliveredAt) overview.push(['送達時間', formatDate(order.deliveredAt)]);
-  if (order.exceptionBy) overview.push(['最後處理人', exceptionActorLabel(order)]);
+  if (order.exceptionBy || order.exceptionByName || order.exceptionByRole)
+    overview.push(['最後處理人', exceptionActorLabel(order)]);
   if (order.exceptionReason) overview.push(['異常／退件原因', order.exceptionReason, true]);
   if (order.exceptionNote) overview.push(['管理員處理備註', order.exceptionNote, true]);
   const groups = {
@@ -179,16 +292,21 @@ export function showOrderDetails(order) {
     );
   }
   const exception = order.status >= 5;
+  const rejectedReturn = order.status === 4 && Boolean(order.exceptionNote);
   const progress = document.getElementById('order-detail-progress');
   progress.hidden = exception;
   const banner = document.getElementById('order-detail-exception');
-  banner.hidden = !exception;
-  banner.className = exception
-    ? `order-exception-banner order-exception-${order.status}`
-    : 'order-exception-banner';
-  banner.textContent = exception
-    ? `${statusLabels[order.status]}：${exceptionDescriptions[order.status]}`
-    : '';
+  banner.hidden = !exception && !rejectedReturn;
+  banner.className = rejectedReturn
+    ? 'order-exception-banner order-exception-rejected'
+    : exception
+      ? `order-exception-banner order-exception-${order.status}`
+      : 'order-exception-banner';
+  banner.textContent = rejectedReturn
+    ? '上次退件申請未獲通過，請查看管理員處理備註。'
+    : exception
+      ? `${statusLabels[order.status]}：${exceptionDescriptions[order.status]}`
+      : '';
   for (const step of progress.querySelectorAll('li')) {
     const status = Number(step.dataset.orderStatus);
     step.classList.toggle('is-complete', !exception && status < order.status);
@@ -205,6 +323,7 @@ export function showOrderDetails(order) {
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
   document.getElementById('order-photo-count').textContent = '0 張';
-  openDrawer(document.getElementById('order-details-dialog'));
+  openDrawer(detailsDialog);
   document.getElementById('order-detail-fields').scrollTop = 0;
+  loadOrderHistory(order.id, revision, onError);
 }

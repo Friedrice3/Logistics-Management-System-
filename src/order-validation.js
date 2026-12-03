@@ -13,12 +13,21 @@ export function orderError(message, status = 400) {
   return Object.assign(new Error(message), { status, publicMessage: message });
 }
 
+// Count Unicode code points, matching PostgreSQL char_length() for emoji input.
+export function codePointLength(value) {
+  return [...value].length;
+}
+
 function text(value, label, maximum, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
-  if (typeof value !== 'string' || !value.trim() || value.trim().length > maximum) {
+  if (typeof value !== 'string') {
     throw orderError(`請填寫${label}（最多 ${maximum} 字）。`);
   }
-  return value.trim();
+  const trimmed = value.trim();
+  if (!trimmed || codePointLength(trimmed) > maximum) {
+    throw orderError(`請填寫${label}（最多 ${maximum} 字）。`);
+  }
+  return trimmed;
 }
 
 export function accountId(value, prefix) {
@@ -131,8 +140,9 @@ export function readReturnRequest(body, { requireDetailedReason = false } = {}) 
     if (requireDetailedReason) throw orderError(detailedReasonError);
     return '';
   }
-  if (reason.length > 300) throw orderError('退件原因最多 300 字。');
-  if (requireDetailedReason && reason.length < 10) throw orderError(detailedReasonError);
+  const length = codePointLength(reason);
+  if (length > 300) throw orderError('退件原因最多 300 字。');
+  if (requireDetailedReason && length < 10) throw orderError(detailedReasonError);
   return reason;
 }
 

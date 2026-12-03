@@ -41,6 +41,36 @@ try {
     throw new Error('Run npm run db:order-exceptions:up before starting this version.');
   }
 
+  const audit = await pool.query(`
+    SELECT
+      to_regclass('lms2.order_events') IS NOT NULL AS events_table,
+      to_regclass('lms2.order_events_oid_created_idx') IS NOT NULL AS events_index,
+      to_regclass('lms2.orders_pending_exception_idx') IS NOT NULL AS pending_index,
+      EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = to_regclass('lms2.orders')
+          AND conname = 'orders_exception_by_fkey' AND contype = 'f'
+      ) AS exception_fk,
+      EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = to_regclass('lms2.orders')
+          AND conname = 'orders_exception_reason_required_check' AND contype = 'c'
+      ) AS reason_check,
+      EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = to_regclass('lms2.orders')
+          AND conname = 'orders_status_check' AND contype = 'c'
+      ) AS status_check,
+      EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = to_regclass('lms2.orders')
+          AND conname = 'orders_driver_status_check' AND contype = 'c'
+      ) AS driver_status_check
+  `);
+  if (Object.values(audit.rows[0]).some((present) => !present)) {
+    throw new Error('Run npm run db:order-exception-audit:up before starting this version.');
+  }
+
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',

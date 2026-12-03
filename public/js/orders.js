@@ -1,7 +1,12 @@
 import { request } from './shared/api.js';
 import { initWorkspace, redirectToLogin, roleDetails, showFeedback } from './shared/workspace.js';
 import { initOrderForms } from './orders/forms.js';
-import { renderOrders, renderDriverCounts, showOrderDetails } from './orders/view.js';
+import {
+  renderOrders,
+  renderDriverCounts,
+  renderExceptionCounts,
+  showOrderDetails,
+} from './orders/view.js';
 
 const get = (id) => document.getElementById(id);
 const feedback = get('order-feedback');
@@ -38,6 +43,7 @@ async function loadOrders() {
     ordersById = new Map(data.orders.map((order) => [order.id, order]));
     renderOrders(data.orders, currentUser.role);
     renderDriverCounts(data.driverCounts);
+    renderExceptionCounts(data.exceptionCounts);
     page = data.page;
     lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
     get('orders-table-wrap').hidden = data.orders.length === 0;
@@ -55,6 +61,7 @@ async function loadOrders() {
   } catch (error) {
     if (requestRevision === revision) {
       renderDriverCounts();
+      renderExceptionCounts();
       onError(error);
     }
   } finally {
@@ -72,9 +79,11 @@ async function loadOrders() {
 
 const forms = initOrderForms({
   onError,
-  async onSaved(message) {
-    // New orders remain visible even if a previous search would exclude them.
-    clearSearch();
+  onStale: loadOrders,
+  async onSaved(message, { resetSearch = false } = {}) {
+    // Only a newly created order resets the filter; processing an exception
+    // keeps the Admin on the same status page for the next item.
+    if (resetSearch) clearSearch();
     showFeedback(feedback, message, true);
     await loadOrders();
   },
@@ -120,6 +129,17 @@ get('order-search-clear').addEventListener('click', () => {
   showFeedback(feedback, '');
   loadOrders();
 });
+get('admin-exception-counts').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-exception-status]');
+  if (!button || currentUser?.role !== 3) return;
+  field.value = 'status';
+  statusInput.value = button.dataset.exceptionStatus;
+  updateSearchInput();
+  search = { field: 'status', q: statusInput.value };
+  page = 1;
+  showFeedback(feedback, '');
+  loadOrders();
+});
 get('orders-refresh').addEventListener('click', () => {
   showFeedback(feedback, '');
   loadOrders();
@@ -144,7 +164,7 @@ get('order-table-body').addEventListener('click', async (event) => {
     const row = event.target.closest('tr[data-order-id]');
     if (row && currentUser.role !== 2) {
       const order = ordersById.get(row.dataset.orderId);
-      if (order) showOrderDetails(order);
+      if (order) showOrderDetails(order, { onError });
     }
     return;
   }
@@ -152,7 +172,7 @@ get('order-table-body').addEventListener('click', async (event) => {
   const order = ordersById.get(button.dataset.orderId);
   if (!order) return;
   const action = button.dataset.action;
-  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order);
+  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order, { onError });
   if (action === 'assign' && currentUser.role === 3) return forms.showAssign(order);
   if (action === 'damage' && [2, 3].includes(currentUser.role)) return forms.showDamage(order);
   if (action === 'return-request' && currentUser.role === 1) return forms.showReturn(order);
@@ -196,10 +216,15 @@ await initWorkspace('orders', {
     currentUser = user;
     forms.setRole(user.role);
     get('driver-order-counts').hidden = user.role !== 2;
+    get('admin-exception-counts').hidden = user.role !== 3;
+    const createdStatus = statusInput.querySelector('option[value="1"]');
+    createdStatus.hidden = user.role === 2;
+    createdStatus.disabled = user.role === 2;
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {
       renderDriverCounts();
+      renderExceptionCounts();
       const options = [
         ['orderId', '訂單號'],
         ...(user.role === 3

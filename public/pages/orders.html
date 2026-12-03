@@ -28,23 +28,50 @@
               <h1 id="page-title" tabindex="-1">訂單管理</h1>
               <p id="page-description" class="muted">查看訂單與配送進度。</p>
             </div>
-            <dl
-              id="driver-order-counts"
-              class="driver-order-counts"
-              aria-label="我的配送工作"
-              aria-live="polite"
-              aria-atomic="true"
-              hidden
-            >
-              <div>
-                <dt>待接取</dt>
-                <dd id="driver-assigned-count">—</dd>
+            <div class="orders-heading-stats">
+              <dl
+                id="driver-order-counts"
+                class="driver-order-counts"
+                aria-label="我的配送工作"
+                aria-live="polite"
+                aria-atomic="true"
+                hidden
+              >
+                <div>
+                  <dt>待接取</dt>
+                  <dd id="driver-assigned-count">—</dd>
+                </div>
+                <div>
+                  <dt>派送中</dt>
+                  <dd id="driver-delivery-count">—</dd>
+                </div>
+              </dl>
+              <div
+                id="admin-exception-counts"
+                class="exception-counts"
+                aria-label="待處理異常訂單"
+                hidden
+              >
+                <button
+                  class="exception-count-card"
+                  type="button"
+                  data-exception-status="5"
+                  aria-label="查看包裹損壞待處理訂單"
+                >
+                  <span>包裹損壞待處理</span>
+                  <strong id="admin-damaged-count">—</strong>
+                </button>
+                <button
+                  class="exception-count-card"
+                  type="button"
+                  data-exception-status="6"
+                  aria-label="查看客戶申請退件訂單"
+                >
+                  <span>客戶申請退件</span>
+                  <strong id="admin-return-requested-count">—</strong>
+                </button>
               </div>
-              <div>
-                <dt>派送中</dt>
-                <dd id="driver-delivery-count">—</dd>
-              </div>
-            </dl>
+            </div>
           </div>
           <p id="order-feedback" class="error orders-feedback" role="status" tabindex="-1"></p>
           <section id="orders" class="order-panel" aria-labelledby="orders-heading" hidden>
@@ -340,7 +367,7 @@
               </div>
               <p id="order-exception-hint" class="field-help" role="note"></p>
               <label id="order-exception-label" for="order-exception-text">原因</label>
-              <textarea id="order-exception-text" rows="5" maxlength="300"></textarea>
+              <textarea id="order-exception-text" rows="5"></textarea>
               <p class="field-help"><span id="order-exception-count">0</span> / 300</p>
             </fieldset>
           </div>
@@ -368,7 +395,7 @@
               <span id="order-details-status" class="status-label order-status" hidden></span>
             </div>
             <p id="order-details-description" class="drawer-description">
-              按分頁查看配送、收件及包裹資料。
+              按分頁查看配送、收件、包裹及異常處理歷程。
             </p>
           </div>
           <button
@@ -411,7 +438,16 @@
                     aria-selected="false"
                     tabindex="-1"
                   >
-                    包裹資料
+                    包裹資料</button
+                  ><button
+                    id="order-details-tab-3"
+                    type="button"
+                    role="tab"
+                    aria-controls="order-details-panel-3"
+                    aria-selected="false"
+                    tabindex="-1"
+                  >
+                    異常歷程
                   </button>
                 </div>
                 <div id="order-detail-fields" class="order-modal-panels">
@@ -453,6 +489,14 @@
                     hidden
                   >
                     <dl id="order-detail-package" class="detail-fields"></dl>
+                  </section>
+                  <section
+                    id="order-details-panel-3"
+                    role="tabpanel"
+                    aria-labelledby="order-details-tab-3"
+                    hidden
+                  >
+                    <ol id="order-detail-history" class="order-history" aria-live="polite"></ol>
                   </section>
                 </div>
               </div>

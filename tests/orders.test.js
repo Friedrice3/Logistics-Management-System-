@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cmToMm,
+  codePointLength,
   mmToCm,
   readDamageReport,
   readExceptionResolution,
@@ -11,6 +12,7 @@ import {
 } from '../src/order-validation.js';
 import {
   availableDrivers,
+  getOrderDetails,
   listOrders,
   reportOrderDamage,
   requestOrderReturn,
@@ -21,97 +23,173 @@ import {
 // SQL branches those functions use and never connects to PostgreSQL.
 function createExceptionDatabase(orders, staff = []) {
   const store = new Map(orders.map((order) => [String(order.oid), { ...order }]));
-  const database = {
+  const events = [];
+  const transactions = [];
+  let eventId = 0;
+  let snapshot = null;
+
+  function begin() {
+    snapshot = {
+      store: new Map([...store].map(([key, value]) => [key, structuredClone(value)])),
+      events: events.map((event) => ({ ...event })),
+    };
+    transactions.push('BEGIN');
+  }
+
+  function commit() {
+    snapshot = null;
+    transactions.push('COMMIT');
+  }
+
+  function rollback() {
+    if (snapshot) {
+      store.clear();
+      for (const [key, value] of snapshot.store) store.set(key, value);
+      events.splice(0, events.length, ...snapshot.events);
+      snapshot = null;
+    }
+    transactions.push('ROLLBACK');
+  }
+
+  async function query(sql, parameters = []) {
+    const statement = sql.replace(/\s+/g, ' ').trim();
+    if (statement === 'BEGIN') {
+      begin();
+      return { rowCount: 0, rows: [] };
+    }
+    if (statement === 'COMMIT') {
+      commit();
+      return { rowCount: 0, rows: [] };
+    }
+    if (statement === 'ROLLBACK') {
+      rollback();
+      return { rowCount: 0, rows: [] };
+    }
+    if (statement.startsWith('SELECT oid, duid, status FROM lms2.orders')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order ? [{ oid: order.oid, duid: order.duid, status: order.status }] : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.startsWith('SELECT oid, status, exception_reason FROM lms2.orders')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order
+        ? [{ oid: order.oid, status: order.status, exception_reason: order.exception_reason }]
+        : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.includes('within_seven_days')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order
+        ? [
+            {
+              oid: order.oid,
+              cuid: order.cuid,
+              status: order.status,
+              exception_reason: order.exception_reason,
+              within_seven_days: order.withinSevenDays !== false,
+            },
+          ]
+        : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.startsWith('UPDATE lms2.orders SET status = 5')) {
+      const [reason, by, oid, fromStatus] = parameters;
+      const order = store.get(String(oid));
+      if (!order || order.status !== Number(fromStatus)) return { rowCount: 0, rows: [] };
+      order.status = 5;
+      order.exception_reason = reason;
+      order.exception_note = null;
+      order.exception_by = by;
+      return { rowCount: 1, rows: [{ oid: order.oid }] };
+    }
+    if (statement.startsWith('UPDATE lms2.orders SET status = 6')) {
+      const [reason, by, oid, owner] = parameters;
+      const order = store.get(String(oid));
+      if (!order || order.cuid !== owner || order.status !== 4) {
+        return { rowCount: 0, rows: [] };
+      }
+      order.status = 6;
+      order.exception_reason = reason;
+      order.exception_note = null;
+      order.exception_by = by;
+      return { rowCount: 1, rows: [{ oid: order.oid }] };
+    }
+    if (statement.startsWith('UPDATE lms2.orders SET status = $1')) {
+      const [status, note, by, oid, fromStatus] = parameters;
+      const order = store.get(String(oid));
+      if (!order || order.status !== Number(fromStatus)) return { rowCount: 0, rows: [] };
+      order.status = Number(status);
+      order.exception_note = note;
+      order.exception_by = by;
+      return { rowCount: 1, rows: [{ oid: order.oid }] };
+    }
+    if (statement.startsWith('INSERT INTO lms2.order_events')) {
+      const [oid, action, fromStatus, toStatus, actorUid, reason, note] = parameters;
+      events.push({
+        id: String(++eventId),
+        oid: String(oid),
+        action,
+        from_status: Number(fromStatus),
+        to_status: Number(toStatus),
+        actor_uid: actorUid,
+        reason,
+        note,
+        created_at: new Date(Date.UTC(2026, 11, 1, 0, 0, events.length)).toISOString(),
+      });
+      return { rowCount: 1, rows: [] };
+    }
+    if (statement.startsWith('SELECT status FROM lms2.orders WHERE oid = $1 AND duid = $2')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order && order.duid === parameters[1] ? [{ status: order.status }] : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.startsWith('SELECT status FROM lms2.orders WHERE oid = $1')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order ? [{ status: order.status }] : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.startsWith('SELECT cuid, status')) {
+      const order = store.get(String(parameters[0]));
+      const rows = order
+        ? [
+            {
+              cuid: order.cuid,
+              status: order.status,
+              within_seven_days: order.withinSevenDays !== false,
+            },
+          ]
+        : [];
+      return { rowCount: rows.length, rows };
+    }
+    if (statement.includes('active_count') && statement.includes('FROM lms2.staff')) {
+      const rows = staff
+        .map((row) => ({
+          uid: row.uid,
+          sname: row.uid,
+          fname: 'Test',
+          lname: 'Driver',
+          deliveryway: 1,
+          active_count: [...store.values()].filter(
+            (order) => order.duid === row.uid && [2, 3].includes(order.status),
+          ).length,
+        }))
+        .filter((row) => row.active_count < parameters[0]);
+      return { rowCount: rows.length, rows };
+    }
+    throw new Error('Unexpected query in order exception test: ' + statement.slice(0, 80));
+  }
+
+  const client = { query, release() {} };
+  return {
     store,
     staff,
-    async query(sql, parameters = []) {
-      if (sql.includes('SET status = 5')) {
-        const admin = parameters.length === 3;
-        const [reason, by, oid, owner] = parameters;
-        const order = store.get(String(oid));
-        const allowed =
-          order &&
-          (admin
-            ? [1, 2, 3].includes(order.status)
-            : order.duid === owner && [2, 3].includes(order.status));
-        if (!allowed) return { rowCount: 0, rows: [] };
-        order.status = 5;
-        order.exception_reason = reason;
-        order.exception_note = null;
-        order.exception_by = by;
-        return { rowCount: 1, rows: [{ oid: order.oid }] };
-      }
-      if (sql.includes('WITH target AS')) {
-        const [oid, reason, by, owner] = parameters;
-        const order = store.get(String(oid));
-        const within = order?.withinSevenDays !== false;
-        if (
-          !order ||
-          order.cuid !== owner ||
-          order.status !== 4 ||
-          !(within || reason.length >= 10)
-        ) {
-          return { rowCount: 0, rows: [] };
-        }
-        order.status = 6;
-        order.exception_reason = within ? reason || '7天無理由退件' : reason;
-        order.exception_note = null;
-        order.exception_by = by;
-        return { rowCount: 1, rows: [{ oid: order.oid, within_seven_days: within }] };
-      }
-      if (sql.includes('SET status = $1, exception_note = $2')) {
-        const [status, note, by, oid] = parameters;
-        const order = store.get(String(oid));
-        const allowed =
-          order && (status === 7 ? [5, 6].includes(order.status) : order.status === 6);
-        if (!allowed) return { rowCount: 0, rows: [] };
-        order.status = status;
-        order.exception_note = note;
-        order.exception_by = by;
-        return { rowCount: 1, rows: [{ oid: order.oid }] };
-      }
-      if (sql.startsWith('SELECT status FROM lms2.orders WHERE oid = $1 AND duid = $2')) {
-        const order = store.get(String(parameters[0]));
-        const rows = order && order.duid === parameters[1] ? [{ status: order.status }] : [];
-        return { rowCount: rows.length, rows };
-      }
-      if (sql.startsWith('SELECT status FROM lms2.orders WHERE oid = $1')) {
-        const order = store.get(String(parameters[0]));
-        const rows = order ? [{ status: order.status }] : [];
-        return { rowCount: rows.length, rows };
-      }
-      if (sql.includes('SELECT cuid, status')) {
-        const order = store.get(String(parameters[0]));
-        const rows = order
-          ? [
-              {
-                cuid: order.cuid,
-                status: order.status,
-                within_seven_days: order.withinSevenDays !== false,
-              },
-            ]
-          : [];
-        return { rowCount: rows.length, rows };
-      }
-      if (sql.includes('active_count') && sql.includes('FROM lms2.staff')) {
-        const rows = staff
-          .map((row) => ({
-            uid: row.uid,
-            sname: row.uid,
-            fname: 'Test',
-            lname: 'Driver',
-            deliveryway: 1,
-            active_count: [...store.values()].filter(
-              (order) => order.duid === row.uid && [2, 3].includes(order.status),
-            ).length,
-          }))
-          .filter((row) => row.active_count < parameters[0]);
-        return { rowCount: rows.length, rows };
-      }
-      throw new Error('Unexpected query in order exception test');
+    events,
+    transactions,
+    query,
+    async connect() {
+      return client;
     },
   };
-  return database;
 }
 
 test('cm/mm conversion preserves three cm decimals and rejects overflow or excess precision', () => {
@@ -132,23 +210,30 @@ test('cm/mm conversion preserves three cm decimals and rejects overflow or exces
   }
 });
 
-test('driver counts use the signed-in UID and remain independent of search and pagination', async () => {
-  let summaryQueries = 0;
+test('driver and admin counts remain independent of search and pagination', async () => {
+  let driverSummaryQueries = 0;
+  let exceptionSummaryQueries = 0;
   const database = {
     async query(sql, parameters) {
-      if (sql.includes('FILTER')) {
-        summaryQueries++;
+      if (sql.includes('FILTER') && sql.includes('WHERE duid = $1')) {
+        driverSummaryQueries++;
         assert.deepEqual(parameters, ['S1']);
-        assert.match(sql, /WHERE duid = \$1/);
         assert.match(sql, /WHERE status = 2/);
         assert.match(sql, /WHERE status = 3/);
         return { rows: [{ assigned: 2, out_for_delivery: 1 }] };
+      }
+      if (sql.includes('FILTER') && sql.includes('WHERE status IN (5, 6)')) {
+        exceptionSummaryQueries++;
+        assert.equal(parameters, undefined);
+        assert.match(sql, /WHERE status = 5/);
+        assert.match(sql, /WHERE status = 6/);
+        return { rows: [{ damaged: 4, return_requested: 2 }] };
       }
       return { rows: sql.includes('LIMIT') ? [] : [{ total: 25 }] };
     },
   };
 
-  const response = await listOrders(
+  const driver = await listOrders(
     database,
     { uid: 'S1', role: 2 },
     {
@@ -158,16 +243,23 @@ test('driver counts use the signed-in UID and remain independent of search and p
       driverId: 'S2',
     },
   );
-  assert.equal(response.page, 2);
-  assert.equal(response.total, 25);
-  assert.deepEqual(response.driverCounts, { assigned: 2, outForDelivery: 1 });
-  assert.equal(summaryQueries, 1);
+  assert.equal(driver.page, 2);
+  assert.equal(driver.total, 25);
+  assert.deepEqual(driver.driverCounts, { assigned: 2, outForDelivery: 1 });
+  assert.equal(Object.hasOwn(driver, 'exceptionCounts'), false);
+  assert.equal(driverSummaryQueries, 1);
+  assert.equal(exceptionSummaryQueries, 0);
 
-  for (const role of [1, 3]) {
-    const other = await listOrders(database, { uid: role === 1 ? 'C1' : 'A1', role });
-    assert.equal(Object.hasOwn(other, 'driverCounts'), false);
-  }
-  assert.equal(summaryQueries, 1);
+  const admin = await listOrders(database, { uid: 'A1', role: 3 });
+  assert.deepEqual(admin.exceptionCounts, { damaged: 4, returnRequested: 2 });
+  assert.equal(Object.hasOwn(admin, 'driverCounts'), false);
+  assert.equal(exceptionSummaryQueries, 1);
+
+  const customer = await listOrders(database, { uid: 'C1', role: 1 });
+  assert.equal(Object.hasOwn(customer, 'driverCounts'), false);
+  assert.equal(Object.hasOwn(customer, 'exceptionCounts'), false);
+  assert.equal(driverSummaryQueries, 1);
+  assert.equal(exceptionSummaryQueries, 1);
 });
 
 test('order validation supports saved addresses or a new address and rejects incomplete inputs', () => {
@@ -284,6 +376,31 @@ test('exception statuses are searchable and exception inputs enforce their limit
   }
 });
 
+test('text limits count Unicode code points like PostgreSQL char_length()', () => {
+  const emoji = '😀';
+  assert.equal(codePointLength(emoji.repeat(9)), 9);
+  assert.equal(emoji.repeat(300).length, 600);
+  assert.equal(readDamageReport({ reason: emoji.repeat(300) }).reason, emoji.repeat(300));
+  assert.throws(
+    () => readDamageReport({ reason: emoji.repeat(301) }),
+    (error) => error.status === 400,
+  );
+
+  const lateMessage = '送達超過 7 天申請退件，請提供至少 10 字的詳細原因。';
+  assert.throws(
+    () => readReturnRequest({ reason: emoji.repeat(9) }, { requireDetailedReason: true }),
+    (error) => error.status === 400 && error.message === lateMessage,
+  );
+  assert.equal(
+    readReturnRequest({ reason: emoji.repeat(10) }, { requireDetailedReason: true }),
+    emoji.repeat(10),
+  );
+  assert.throws(
+    () => readReturnRequest({ reason: emoji.repeat(301) }),
+    (error) => error.status === 400,
+  );
+});
+
 test('damage reports enforce role ownership and release the driver capacity slot', async () => {
   const orders = Array.from({ length: 10 }, (_, index) => ({
     oid: String(index + 1),
@@ -299,6 +416,11 @@ test('damage reports enforce role ownership and release the driver capacity slot
     5,
   );
   assert.equal(database.store.get('1').status, 5);
+  assert.deepEqual(database.transactions, ['BEGIN', 'COMMIT']);
+  assert.deepEqual(
+    database.events.map((event) => event.action),
+    ['damage_reported'],
+  );
   const available = await availableDrivers(database);
   assert.equal(available.length, 1);
   assert.equal(available[0].id, 'S1');
@@ -333,6 +455,39 @@ test('damage reports enforce role ownership and release the driver capacity slot
   );
 });
 
+test('admin can damage an unassigned CREATE order and then confirm its return', async () => {
+  const database = createExceptionDatabase([{ oid: '50', cuid: 'C1', duid: null, status: 1 }]);
+  assert.equal(
+    (
+      await reportOrderDamage(database, { uid: 'A1', role: 3 }, '50', {
+        reason: '未指派即發現損壞',
+      })
+    ).status,
+    5,
+  );
+  assert.equal(database.store.get('50').status, 5);
+  assert.equal(
+    (
+      await resolveOrderException(database, { uid: 'A1', role: 3 }, '50', {
+        action: 'confirm_return',
+        note: '已回收',
+      })
+    ).status,
+    7,
+  );
+  assert.equal(database.store.get('50').status, 7);
+  assert.deepEqual(
+    database.events.map((event) => [event.action, event.from_status, event.to_status]),
+    [
+      ['damage_reported', 1, 5],
+      ['return_confirmed', 5, 7],
+    ],
+  );
+  assert.equal(database.events[0].reason, '未指派即發現損壞');
+  assert.equal(database.events[1].note, '已回收');
+  assert.deepEqual(database.transactions, ['BEGIN', 'COMMIT', 'BEGIN', 'COMMIT']);
+});
+
 test('return requests respect the 7-day window and rejection keeps delivered_at', async () => {
   const database = createExceptionDatabase([
     {
@@ -345,14 +500,18 @@ test('return requests respect the 7-day window and rejection keeps delivered_at'
     },
   ]);
 
+  const tooLong = '😀'.repeat(301);
   await assert.rejects(
     requestOrderReturn(database, { uid: 'C1', role: 1 }, '10', {
-      reason: 'x'.repeat(301),
+      reason: tooLong,
     }),
     (error) => error.status === 400,
   );
+  assert.equal(database.events.length, 0);
   assert.equal((await requestOrderReturn(database, { uid: 'C1', role: 1 }, '10', {})).status, 6);
   assert.equal(database.store.get('10').exception_reason, '7天無理由退件');
+  assert.equal(database.events[0].action, 'return_requested');
+  assert.equal(database.events[0].reason, '7天無理由退件');
 
   const deliveredAt = database.store.get('10').delivered_at;
   assert.equal(
@@ -366,24 +525,31 @@ test('return requests respect the 7-day window and rejection keeps delivered_at'
   );
   assert.equal(database.store.get('10').delivered_at, deliveredAt);
   assert.equal(database.store.get('10').exception_note, '資料不足');
+  assert.deepEqual(
+    database.events.map((event) => event.action),
+    ['return_requested', 'return_rejected'],
+  );
 
   database.store.get('10').withinSevenDays = false;
   const lateMessage = '送達超過 7 天申請退件，請提供至少 10 字的詳細原因。';
-  for (const body of [{}, { reason: '123456789' }]) {
+  const beforeLateAttempts = database.events.length;
+  for (const body of [{}, { reason: '😀'.repeat(9) }, { reason: '123456789' }]) {
     await assert.rejects(
       requestOrderReturn(database, { uid: 'C1', role: 1 }, '10', body),
       (error) => error.status === 400 && error.message === lateMessage,
     );
   }
+  assert.equal(database.events.length, beforeLateAttempts);
   assert.equal(
     (
       await requestOrderReturn(database, { uid: 'C1', role: 1 }, '10', {
-        reason: '1234567890',
+        reason: '😀'.repeat(10),
       })
     ).status,
     6,
   );
-  assert.equal(database.store.get('10').exception_reason, '1234567890');
+  assert.equal(database.store.get('10').exception_reason, '😀'.repeat(10));
+  assert.equal(database.events.at(-1).reason, '😀'.repeat(10));
 
   await assert.rejects(
     requestOrderReturn(database, { uid: 'C2', role: 1 }, '10', {
@@ -417,6 +583,52 @@ test('return requests respect the 7-day window and rejection keeps delivered_at'
     7,
   );
   assert.equal(database.store.get('10').exception_note, '已收回');
+});
+
+test('rejected requests can be applied again without losing earlier audit events', async () => {
+  const database = createExceptionDatabase([
+    {
+      oid: '30',
+      cuid: 'C1',
+      duid: 'S1',
+      status: 4,
+      withinSevenDays: true,
+    },
+  ]);
+  await requestOrderReturn(database, { uid: 'C1', role: 1 }, '30', { reason: '尺寸不合' });
+  await resolveOrderException(database, { uid: 'A1', role: 3 }, '30', {
+    action: 'reject_return',
+    note: '請補交照片',
+  });
+  await requestOrderReturn(database, { uid: 'C1', role: 1 }, '30', {
+    reason: '已補交照片，再次申請',
+  });
+  assert.deepEqual(
+    database.events.map((event) => [event.action, event.from_status, event.to_status]),
+    [
+      ['return_requested', 4, 6],
+      ['return_rejected', 6, 4],
+      ['return_requested', 4, 6],
+    ],
+  );
+  assert.equal(database.events[1].note, '請補交照片');
+  assert.equal(database.events[1].reason, '尺寸不合');
+});
+
+test('failed exception transitions roll back without appending history', async () => {
+  const database = createExceptionDatabase([
+    { oid: '40', cuid: 'C1', duid: 'S1', status: 5, exception_reason: '外箱破損' },
+  ]);
+  await assert.rejects(
+    resolveOrderException(database, { uid: 'A1', role: 3 }, '40', {
+      action: 'reject_return',
+      note: '狀態不符',
+    }),
+    { status: 409 },
+  );
+  assert.deepEqual(database.transactions, ['BEGIN', 'ROLLBACK']);
+  assert.equal(database.events.length, 0);
+  assert.equal(database.store.get('40').status, 5);
 });
 
 test('listOrders exposes exception actor names according to role privacy', async () => {
@@ -478,6 +690,9 @@ test('listOrders exposes exception actor names according to role privacy', async
   let listSql = '';
   const database = {
     async query(sql) {
+      if (sql.includes('FILTER')) {
+        return { rows: [{ damaged: 2, return_requested: 1 }] };
+      }
       if (sql.includes('count(*)')) return { rows: [{ total: mockRows.length }] };
       listSql = sql;
       return { rows: mockRows };
@@ -494,9 +709,18 @@ test('listOrders exposes exception actor names according to role privacy', async
     ['Lee Driver', 'Chan Ming', 'admin_test'],
   );
   assert.deepEqual(
+    adminView.orders.map((order) => order.exceptionByRole),
+    ['送貨員', '客戶', '管理員'],
+  );
+  assert.deepEqual(
+    adminView.orders.map((order) => order.exceptionBy),
+    ['S1', 'C1', 'A1'],
+  );
+  assert.deepEqual(
     adminView.orders.map((order) => order.withinReturnWindow),
     [true, false, null],
   );
+  assert.deepEqual(adminView.exceptionCounts, { damaged: 2, returnRequested: 1 });
 
   const customerView = await listOrders(database, { uid: 'C1', role: 1 });
   assert.deepEqual(
@@ -504,7 +728,124 @@ test('listOrders exposes exception actor names according to role privacy', async
     ['Lee', 'Chan Ming', null],
   );
   assert.deepEqual(
+    customerView.orders.map((order) => order.exceptionByRole),
+    ['送貨員', '客戶', '管理員'],
+  );
+  for (const order of customerView.orders) {
+    assert.equal(Object.hasOwn(order, 'exceptionBy'), false);
+  }
+  assert.equal(JSON.stringify(customerView.orders[0]).includes('S1'), false);
+  assert.equal(JSON.stringify(customerView.orders[2]).includes('A1'), false);
+  assert.deepEqual(
     customerView.orders.map((order) => order.withinReturnWindow),
     [true, false, null],
+  );
+});
+
+test('getOrderDetails returns history but never leaks internal actor UIDs to Customers', async () => {
+  const detailRow = {
+    oid: '77',
+    status: 5,
+    adreen: 'Flat 7',
+    cuid: 'C1',
+    customer_name: 'customer_one',
+    customer_family_name: 'Chan',
+    duid: 'S1',
+    driver_family_name: 'Lee',
+    driver_given_name: 'Driver',
+    recipient_name: 'Recipient',
+    tel: '12345678',
+    pcode: '',
+    address_type: 1,
+    cdate: '2026-12-01T00:00:00.000Z',
+    up_date: '2026-12-02T00:00:00.000Z',
+    delivered_at: null,
+    within_return_window: null,
+    exception_reason: '外箱破損',
+    exception_note: null,
+    exception_by: 'S1',
+    exception_staff_family_name: 'Lee',
+    exception_staff_given_name: 'Driver',
+    package_name: 'Books',
+    package_type: 1,
+    weight: '1.00',
+    length: '100.00',
+    width: '100.00',
+    height: '100.00',
+  };
+  const eventRows = [
+    {
+      id: '2',
+      action: 'return_confirmed',
+      from_status: 5,
+      to_status: 7,
+      actor_uid: 'A1',
+      reason: '外箱破損',
+      note: '已收回',
+      created_at: '2026-12-03T00:00:00.000Z',
+      actor_admin_name: 'admin_test',
+    },
+    {
+      id: '1',
+      action: 'damage_reported',
+      from_status: 3,
+      to_status: 5,
+      actor_uid: 'S1',
+      reason: '外箱破損',
+      note: null,
+      created_at: '2026-12-02T00:00:00.000Z',
+      actor_staff_family_name: 'Lee',
+      actor_staff_given_name: 'Driver',
+    },
+  ];
+  const database = {
+    async query(sql, parameters) {
+      if (sql.includes('FROM lms2.order_events')) {
+        return { rowCount: eventRows.length, rows: eventRows };
+      }
+      if (sql.includes('FROM lms2.orders o')) {
+        if (parameters[1] === 'C2') return { rowCount: 0, rows: [] };
+        return { rowCount: 1, rows: [detailRow] };
+      }
+      throw new Error('Unexpected query in order details test');
+    },
+  };
+
+  const admin = await getOrderDetails(database, { uid: 'A1', role: 3 }, '77');
+  assert.equal(admin.order.exceptionBy, 'S1');
+  assert.equal(admin.order.exceptionByRole, '送貨員');
+  assert.equal(admin.order.exceptionByName, 'Lee Driver');
+  assert.deepEqual(
+    admin.events.map((event) => [event.action, event.actorUid, event.actorRole, event.actorName]),
+    [
+      ['return_confirmed', 'A1', '管理員', 'admin_test'],
+      ['damage_reported', 'S1', '送貨員', 'Lee Driver'],
+    ],
+  );
+
+  const customer = await getOrderDetails(database, { uid: 'C1', role: 1 }, '77');
+  assert.equal(Object.hasOwn(customer.order, 'exceptionBy'), false);
+  assert.equal(customer.order.exceptionByRole, '送貨員');
+  assert.equal(customer.order.exceptionByName, 'Lee');
+  assert.deepEqual(
+    customer.events.map((event) => [event.action, event.actorRole, event.actorName]),
+    [
+      ['return_confirmed', '管理員', null],
+      ['damage_reported', '送貨員', 'Lee'],
+    ],
+  );
+  for (const event of customer.events) {
+    assert.equal(Object.hasOwn(event, 'actorUid'), false);
+  }
+  assert.equal(JSON.stringify(customer).includes('"actorUid":'), false);
+  assert.equal(JSON.stringify(customer).includes('"exceptionBy":'), false);
+
+  await assert.rejects(
+    getOrderDetails(database, { uid: 'C2', role: 1 }, '77'),
+    (error) => error.status === 404,
+  );
+  await assert.rejects(
+    getOrderDetails(database, { uid: 'S1', role: 2 }, '77'),
+    (error) => error.status === 403,
   );
 });
