@@ -216,6 +216,7 @@ await initWorkspace('orders', {
     currentUser = user;
     forms.setRole(user.role);
     get('driver-order-counts').hidden = user.role !== 2;
+    get('orders-plan-route').hidden = user.role !== 2;
     get('admin-exception-counts').hidden = user.role !== 3;
     const createdStatus = statusInput.querySelector('option[value="1"]');
     createdStatus.hidden = user.role === 2;

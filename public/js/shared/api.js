@@ -6,14 +6,14 @@ export class ApiError extends Error {
 }
 
 // All API requests use the same origin; session cookies stay HttpOnly.
-export async function request(path, { method = 'GET', body } = {}) {
+export async function request(path, { method = 'GET', body, timeoutMs = 15000 } = {}) {
   let response;
 
   try {
     response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
