@@ -273,13 +273,10 @@ export async function getOrderDetails(database, user, id) {
        ec.uname AS actor_customer_name,
        ec.fname AS actor_customer_family_name,
        ec.lname AS actor_customer_given_name,
-       es.fname AS actor_staff_family_name,
-       es.lname AS actor_staff_given_name,
-       ea.aname AS actor_admin_name
+       es.fname AS actor_staff_family_name${user.role === 3 ? ',\n       es.lname AS actor_staff_given_name,\n       ea.aname AS actor_admin_name' : ''}
      FROM lms2.order_events e
      LEFT JOIN lms2.customers ec ON ec.uid = e.actor_uid
-     LEFT JOIN lms2.staff es ON es.uid = e.actor_uid
-     LEFT JOIN lms2.admins ea ON ea.uid = e.actor_uid
+     LEFT JOIN lms2.staff es ON es.uid = e.actor_uid${user.role === 3 ? '\n     LEFT JOIN lms2.admins ea ON ea.uid = e.actor_uid' : ''}
      WHERE e.oid = $1
      ORDER BY e.created_at DESC, e.id DESC`,
     [oid],

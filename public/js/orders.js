@@ -6,6 +6,7 @@ import {
   renderDriverCounts,
   renderExceptionCounts,
   showOrderDetails,
+  statusLabels,
 } from './orders/view.js';
 
 const get = (id) => document.getElementById(id);
@@ -106,12 +107,43 @@ function updateSearchInput() {
   queryInput.placeholder =
     { orderId: '輸入完整訂單號', customerId: '例如 C1', driverId: '例如 S1' }[field.value] || '';
 }
+function updateExceptionCardSelection() {
+  const activeStatus = search.field === 'status' ? search.q : '';
+  for (const button of document.querySelectorAll(
+    '#admin-exception-counts button[data-exception-status]',
+  )) {
+    const active = activeStatus === button.dataset.exceptionStatus;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function updateStatusOptions(role) {
+  const selected = statusInput.value;
+  const entries = [
+    ['', '全部狀態'],
+    ...Object.entries(statusLabels).filter(([code]) => !(role === 2 && code === '1')),
+  ];
+  statusInput.replaceChildren(
+    ...entries.map(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }),
+  );
+  if (entries.some(([value]) => value === selected)) {
+    statusInput.value = selected;
+  }
+}
+
 function clearSearch() {
   get('order-search-form').reset();
   field.value = 'orderId';
   updateSearchInput();
   search = { field: 'orderId', q: '' };
   page = 1;
+  updateExceptionCardSelection();
 }
 field.addEventListener('change', updateSearchInput);
 get('order-search-form').addEventListener('submit', (event) => {
@@ -121,6 +153,7 @@ get('order-search-form').addEventListener('submit', (event) => {
     q: field.value === 'status' ? statusInput.value : queryInput.value.trim(),
   };
   page = 1;
+  updateExceptionCardSelection();
   showFeedback(feedback, '');
   loadOrders();
 });
@@ -132,11 +165,17 @@ get('order-search-clear').addEventListener('click', () => {
 get('admin-exception-counts').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-exception-status]');
   if (!button || currentUser?.role !== 3) return;
-  field.value = 'status';
-  statusInput.value = button.dataset.exceptionStatus;
-  updateSearchInput();
-  search = { field: 'status', q: statusInput.value };
-  page = 1;
+  const targetStatus = button.dataset.exceptionStatus;
+  if (search.field === 'status' && search.q === targetStatus) {
+    clearSearch();
+  } else {
+    field.value = 'status';
+    statusInput.value = targetStatus;
+    updateSearchInput();
+    search = { field: 'status', q: targetStatus };
+    page = 1;
+    updateExceptionCardSelection();
+  }
   showFeedback(feedback, '');
   loadOrders();
 });
@@ -218,9 +257,7 @@ await initWorkspace('orders', {
     get('driver-order-counts').hidden = user.role !== 2;
     get('orders-plan-route').hidden = user.role !== 2;
     get('admin-exception-counts').hidden = user.role !== 3;
-    const createdStatus = statusInput.querySelector('option[value="1"]');
-    createdStatus.hidden = user.role === 2;
-    createdStatus.disabled = user.role === 2;
+    updateStatusOptions(user.role);
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {

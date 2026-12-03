@@ -10,6 +10,7 @@ DB : supabase (postgresSQL);我知道文檔裡原來寫的是 oracle sql語法 ,
 請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
 請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
 請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
+請 絕對  不要將 任何資料庫 URI、Supabase Project URL/Ref、Pooler Host、API Key 或密碼寫入任何 .md 文件或報告
 如果你要做事 想修改代碼 請先fork一個分支 在自己分支修改後提出 PR(Pull Request) 後通知我 我會合併
 請不要直接修改主倉庫
 ```
@@ -148,23 +149,29 @@ SELECT uid, aname, email FROM lms2.admins;
 
 ```text
 public/
-  pages/       login.html、register.html、orders.html、profile.html、password.html、drivers.html
+  pages/       login.html、register.html、forgot-password.html、reset-password.html、orders.html、routes.html、profile.html、password.html、drivers.html
   js/          各頁同名 JS
-    shared/    api.js（請求）、workspace.js（Session、側欄、登出）
-    orders/    forms.js（新增與指派彈窗）、view.js（列表與詳細資料）
-  css/         base.css、auth.css、workspace.css、orders.css
+    shared/    api.js（請求）、workspace.js（Session、側欄、登出）、drawers.js（抽屜與分頁）
+    orders/    forms.js（新增、指派與異常彈窗）、view.js（列表、詳細資料與異常歷程）
+    routes/    location.js、map.js、view.js（送貨員配送路線）
+  css/         base.css、auth.css、workspace.css、drawers.css、orders.css、routes.css
 src/
-  server.js       啟動 HTTP 與資料庫連線
-  application.js  API、Session 驗證及錯誤回應
-  users.js        三種帳戶的查詢、註冊、個人資料與密碼
-  order-routes.js 訂單 API 路由與角色驗證
-  orders.js       訂單查詢、交易建立、派單、狀態推進與異常處理
+  server.js          啟動 HTTP、環境與資料庫結構檢查、優雅關閉
+  application.js     API、Session 驗證、限流及錯誤回應
+  rate-limit.js      固定視窗與上限保護的記憶體限流器
+  users.js           三種帳戶的查詢、註冊、個人資料與密碼
+  password-reset.js  忘記密碼與重設密碼流程
+  mailer.js          SMTP 郵件寄送設定
+  order-routes.js    訂單 API 路由與角色驗證
+  orders.js          訂單查詢、交易建立、派單、狀態推進與異常審計
   order-validation.js 欄位限制、搜尋條件、異常原因與 cm/mm 換算
-  auth.js         密碼雜湊與 token digest
-  db.js           PostgreSQL Pool 與 TLS 設定
+  delivery-routes.js 送貨員路線規劃 API
+  routing/           路線規劃與地理編碼模組
+  auth.js            密碼雜湊與 token digest
+  db.js              PostgreSQL Pool 與 TLS 設定
 database/      schema.sql（lms2 定義）及 migrations/（現有資料庫升級 SQL）
 scripts/       setup.js、initialize.js、migrate-*.js
-tests/         不連 Supabase 的基本自動檢查
+tests/         不連 Supabase 的自動檢查與防洩漏測試
 certs/         本機憑證，不提交
 ```
 
@@ -172,8 +179,10 @@ certs/         本機憑證，不提交
 
 切頁沿用分頁內的用戶顯示快取以避免登入檢查畫面閃動；快取不含密碼或 Session token。每個受保護的 API 都會在後端驗證 Cookie、Session 到期時間和帳戶是否仍存在。
 
+- `GET /healthz`：輕量健康檢查（回傳 `{ ok: true }`）。
 - `POST /api/login`：登入名稱及密碼。
-- `POST /api/register`：註冊客戶。
+- `POST /api/register`：註冊客戶（受獨立固定視窗限流保護）。
+- `POST /api/forgot-password`、`POST /api/reset-password/verify`、`POST /api/reset-password`：郵件重設密碼（token 經 JSON body 驗證，不經 API GET query 傳遞）。
 - `GET /api/admin/drivers`：管理員讀取送貨員名單及目前接單數。
 - `POST /api/admin/drivers`：管理員建立送貨員帳戶。
 - `GET /api/orders`：依登入角色篩選的訂單列表；接受 `field`、`q`、`page`。Admin 另取得全站 `exceptionCounts`，Driver 取得自己的 `driverCounts`。
@@ -201,8 +210,9 @@ npm test
 npm run format:check
 ```
 
-目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。\
-服務尚未提供忘記密碼、管理員建立其他類型帳戶及角色管理。
+預設監聽 `HOST=127.0.0.1`，本機 HTTP 使用 `COOKIE_SECURE=false`；部署於反向代理後方時可設定 `HOST`、`COOKIE_SECURE=true` 與 `TRUST_PROXY`。
+
+服務尚未提供管理員建立其他類型帳戶、角色管理及簽收照片上傳。
 
 訂單整合測試另放在 `tests/integration/orders.test.js`。只可指定獨立本機測試資料庫（名稱須以 `lms_orders_test_` 開頭），測試自行建立 schema；不可使用已有的專案資料庫，也不讀取 `.env`：
 

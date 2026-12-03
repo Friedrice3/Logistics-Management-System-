@@ -798,9 +798,11 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
       actor_staff_given_name: 'Driver',
     },
   ];
+  let lastEventSql = '';
   const database = {
     async query(sql, parameters) {
       if (sql.includes('FROM lms2.order_events')) {
+        lastEventSql = sql;
         return { rowCount: eventRows.length, rows: eventRows };
       }
       if (sql.includes('FROM lms2.orders o')) {
@@ -812,6 +814,7 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   };
 
   const admin = await getOrderDetails(database, { uid: 'A1', role: 3 }, '77');
+  assert.match(lastEventSql, /LEFT JOIN lms2\.admins ea/);
   assert.equal(admin.order.exceptionBy, 'S1');
   assert.equal(admin.order.exceptionByRole, '送貨員');
   assert.equal(admin.order.exceptionByName, 'Lee Driver');
@@ -824,6 +827,8 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   );
 
   const customer = await getOrderDetails(database, { uid: 'C1', role: 1 }, '77');
+  assert.doesNotMatch(lastEventSql, /lms2\.admins/);
+  assert.doesNotMatch(lastEventSql, /actor_staff_given_name/);
   assert.equal(Object.hasOwn(customer.order, 'exceptionBy'), false);
   assert.equal(customer.order.exceptionByRole, '送貨員');
   assert.equal(customer.order.exceptionByName, 'Lee');

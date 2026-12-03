@@ -6,9 +6,13 @@ let pool;
 
 try {
   const port = Number(process.env.PORT || 3000);
+  const host = (process.env.HOST || '127.0.0.1').trim();
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+  if (!host) {
+    throw new Error('HOST must be a non-empty hostname or IP address.');
   }
 
   pool = createDatabasePool();
@@ -74,12 +78,13 @@ try {
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',
+    trustProxy: process.env.TRUST_PROXY,
     mailer: createMailer(),
   });
 
-  const server = app.listen(port, '127.0.0.1', (error) => {
+  const server = app.listen(port, host, (error) => {
     if (!error) {
-      console.log('LMS: http://localhost:' + port);
+      console.log(`LMS: http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`);
     }
   });
 
@@ -89,8 +94,19 @@ try {
     process.exitCode = 1;
   });
 
+  let shuttingDown = false;
   function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceExit = setTimeout(async () => {
+      server.closeAllConnections?.();
+      await pool.end().catch(() => {});
+      process.exit(1);
+    }, 10000);
+    forceExit.unref();
+    server.closeIdleConnections?.();
     server.close(async () => {
+      clearTimeout(forceExit);
       await pool.end();
     });
   }

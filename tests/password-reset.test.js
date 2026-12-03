@@ -103,3 +103,45 @@ test('mail configuration requires a trusted reset URL and complete SMTP credenti
     'function',
   );
 });
+
+test('password reset token verification uses POST JSON body instead of GET query', async (t) => {
+  const validToken = 'a'.repeat(64);
+  const validDigest = tokenHash(validToken);
+  const database = {
+    async query(sql, parameters) {
+      if (sql.includes('reset_token_hash = $1')) {
+        const matched = parameters[0] === validDigest;
+        return { rows: matched ? [{ uid: 'C1' }] : [], rowCount: matched ? 1 : 0 };
+      }
+      throw new Error('Unexpected query in reset verification test');
+    },
+  };
+  const app = createApp({ database, logger: { error() {} } });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // Old GET endpoint with token in URL query is no longer exposed.
+  assert.equal((await fetch(`${base}/api/reset-password?token=${validToken}`)).status, 404);
+
+  const ok = await fetch(`${base}/api/reset-password/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: validToken }),
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(ok.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await ok.json(), { valid: true });
+
+  const bad = await fetch(`${base}/api/reset-password/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'b'.repeat(64) }),
+  });
+  assert.equal(bad.status, 400);
+});

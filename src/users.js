@@ -1,5 +1,5 @@
 import { hashPassword, verifyPassword } from './auth.js';
-import { DRIVER_ORDER_LIMIT } from './order-validation.js';
+import { DRIVER_ORDER_LIMIT, codePointLength } from './order-validation.js';
 
 // A shared read shape keeps the HTTP response unchanged. Roles come from the
 // source table, not from a stored PermissionRole or a browser-supplied value.
@@ -57,7 +57,7 @@ export function readProfile(body = {}) {
 
   for (const [key, label, limit, required] of fields) {
     const value = body[key] === undefined && !required ? '' : body[key];
-    if (typeof value !== 'string' || value.trim().length > limit) {
+    if (typeof value !== 'string' || codePointLength(value.trim()) > limit) {
       throw validationError(label + '最多 ' + limit + ' 字。');
     }
     profile[key] = value.trim();

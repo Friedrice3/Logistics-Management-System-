@@ -233,6 +233,7 @@ async function loadOrderHistory(orderId, revision, onError) {
   try {
     const data = await request('/api/orders/' + encodeURIComponent(orderId));
     if (revision !== detailRevision || !detailsDialog.open) return;
+    if (data.order) renderOrderDetailsContent(data.order);
     renderOrderHistory(data.events || []);
   } catch (error) {
     if (revision !== detailRevision || !detailsDialog.open) return;
@@ -246,8 +247,7 @@ async function loadOrderHistory(orderId, revision, onError) {
   }
 }
 
-export function showOrderDetails(order, { onError } = {}) {
-  const revision = ++detailRevision;
+function renderOrderDetailsContent(order) {
   const overview = [
     ['送貨員', driverLabel(order)],
     ['客戶', customerLabel(order)],
@@ -323,6 +323,11 @@ export function showOrderDetails(order, { onError } = {}) {
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
   document.getElementById('order-photo-count').textContent = '0 張';
+}
+
+export function showOrderDetails(order, { onError } = {}) {
+  const revision = ++detailRevision;
+  renderOrderDetailsContent(order);
   openDrawer(detailsDialog);
   document.getElementById('order-detail-fields').scrollTop = 0;
   loadOrderHistory(order.id, revision, onError);

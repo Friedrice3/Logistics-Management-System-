@@ -257,6 +257,7 @@ export function initOrderForms({ onSaved, onError, onStale }) {
       await onSaved(`已將訂單 ${assignId} 指派給 ${driverId}。`);
     } catch (error) {
       onError(error, assignFeedback);
+      if ((error.status === 409 || error.status === 404) && onStale) await onStale();
     } finally {
       assignBusy = false;
       setFormBusy(assignForm, assignSubmit, false, '確認指派', '指派中…');

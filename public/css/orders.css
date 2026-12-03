@@ -70,6 +70,24 @@
   background: #f8fbf9;
 }
 
+.exception-count-card.is-active {
+  border-color: var(--green);
+  background: var(--soft-green);
+  box-shadow: inset 0 0 0 1px var(--green);
+}
+
+.exception-count-card[data-exception-status='5'].is-active {
+  border-color: #c87b82;
+  background: #fdf2f2;
+  box-shadow: inset 0 0 0 1px #c87b82;
+}
+
+.exception-count-card[data-exception-status='6'].is-active {
+  border-color: #d99450;
+  background: #fff7ed;
+  box-shadow: inset 0 0 0 1px #d99450;
+}
+
 .exception-count-card span {
   color: var(--muted);
   font-size: 12px;
