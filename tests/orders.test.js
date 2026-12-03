@@ -418,3 +418,93 @@ test('return requests respect the 7-day window and rejection keeps delivered_at'
   );
   assert.equal(database.store.get('10').exception_note, '已收回');
 });
+
+test('listOrders exposes exception actor names according to role privacy', async () => {
+  const baseRow = {
+    oid: 1,
+    status: 5,
+    adreen: 'Flat 1',
+    cuid: 'C1',
+    customer_name: 'customer_one',
+    customer_family_name: 'Chan',
+    duid: 'S1',
+    driver_family_name: 'Lee',
+    driver_given_name: 'Driver',
+    recipient_name: 'Recipient',
+    tel: '12345678',
+    pcode: '',
+    address_type: 1,
+    cdate: '2026-12-01T00:00:00.000Z',
+    up_date: '2026-12-01T01:00:00.000Z',
+    delivered_at: null,
+    exception_reason: '外箱破損',
+    exception_note: null,
+    package_name: 'Books',
+    package_type: 1,
+    weight: '1.00',
+    length: '100.00',
+    width: '100.00',
+    height: '100.00',
+  };
+  const mockRows = [
+    {
+      ...baseRow,
+      oid: 1,
+      status: 4,
+      within_return_window: true,
+      exception_by: 'S1',
+      exception_staff_family_name: 'Lee',
+      exception_staff_given_name: 'Driver',
+    },
+    {
+      ...baseRow,
+      oid: 2,
+      status: 4,
+      within_return_window: false,
+      exception_by: 'C1',
+      exception_customer_name: 'customer_one',
+      exception_customer_family_name: 'Chan',
+      exception_customer_given_name: 'Ming',
+    },
+    {
+      ...baseRow,
+      oid: 3,
+      status: 7,
+      within_return_window: null,
+      exception_by: 'A1',
+      exception_admin_name: 'admin_test',
+    },
+  ];
+  let listSql = '';
+  const database = {
+    async query(sql) {
+      if (sql.includes('count(*)')) return { rows: [{ total: mockRows.length }] };
+      listSql = sql;
+      return { rows: mockRows };
+    },
+  };
+
+  const adminView = await listOrders(database, { uid: 'A1', role: 3 });
+  assert.match(
+    listSql,
+    /COALESCE\(o\.delivered_at, o\.up_date, o\.cdate\) >= now\(\) - interval '7 days'/,
+  );
+  assert.deepEqual(
+    adminView.orders.map((order) => order.exceptionByName),
+    ['Lee Driver', 'Chan Ming', 'admin_test'],
+  );
+  assert.deepEqual(
+    adminView.orders.map((order) => order.withinReturnWindow),
+    [true, false, null],
+  );
+
+  const customerView = await listOrders(database, { uid: 'C1', role: 1 });
+  assert.deepEqual(
+    customerView.orders.map((order) => order.exceptionByName),
+    ['Lee', 'Chan Ming', null],
+  );
+  assert.deepEqual(
+    customerView.orders.map((order) => order.withinReturnWindow),
+    [true, false, null],
+  );
+});

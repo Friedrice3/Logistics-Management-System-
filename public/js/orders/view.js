@@ -27,6 +27,23 @@ function driverLabel(order) {
   return order.driverId ? `${order.driverName} (${order.driverId})` : order.driverName;
 }
 
+const actorRoleLabels = { C: '客戶', S: '送貨員', A: '管理員' };
+
+export function exceptionActorLabel(order) {
+  if (!order.exceptionBy) return '';
+  const roleLabel = actorRoleLabels[order.exceptionBy[0]] || '';
+  const name = order.exceptionByName?.trim();
+  if (roleLabel && name) return `${roleLabel} ${name} (${order.exceptionBy})`;
+  if (roleLabel) return `${roleLabel} (${order.exceptionBy})`;
+  if (name) return `${name} (${order.exceptionBy})`;
+  return order.exceptionBy;
+}
+
+function customerLabel(order) {
+  if (!order.customerName) return order.customerId || '未提供';
+  return order.customerId ? `${order.customerName} (${order.customerId})` : order.customerName;
+}
+
 function cell(row, value, className = '') {
   const td = document.createElement('td');
   td.textContent = value ?? '';
@@ -120,18 +137,15 @@ const exceptionDescriptions = {
 
 export function showOrderDetails(order) {
   const overview = [
-    ['訂單號', order.id],
-    ['狀態', statusLabels[order.status]],
-    ['送貨員', driverLabel(order), true],
-    ['客戶 UID', order.customerId],
-    ['客戶登入名稱', order.customerName],
+    ['送貨員', driverLabel(order)],
+    ['客戶', customerLabel(order)],
     ['建立時間', formatDate(order.createdAt)],
     ['最後更新', formatDate(order.updatedAt)],
   ];
   if (order.deliveredAt) overview.push(['送達時間', formatDate(order.deliveredAt)]);
+  if (order.exceptionBy) overview.push(['最後處理人', exceptionActorLabel(order)]);
   if (order.exceptionReason) overview.push(['異常／退件原因', order.exceptionReason, true]);
   if (order.exceptionNote) overview.push(['管理員處理備註', order.exceptionNote, true]);
-  if (order.exceptionBy) overview.push(['最後處理人 UID', order.exceptionBy]);
   const groups = {
     overview,
     recipient: [
@@ -191,6 +205,6 @@ export function showOrderDetails(order) {
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
   document.getElementById('order-photo-count').textContent = '0 張';
-  document.getElementById('order-detail-fields').scrollTop = 0;
   openDrawer(document.getElementById('order-details-dialog'));
+  document.getElementById('order-detail-fields').scrollTop = 0;
 }

@@ -6,6 +6,8 @@ function selectTab(drawer, selected, focus = false) {
     document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
   }
   drawer.querySelector('.dialog-body').scrollTop = 0;
+  const panels = drawer.querySelector('.order-modal-panels');
+  if (panels) panels.scrollTop = 0;
   if (focus) selected.focus();
 }
 
@@ -20,7 +22,14 @@ export function initDrawers() {
     drawer.addEventListener('click', (event) => {
       if (event.target !== drawer) return;
       const bounds = drawer.getBoundingClientRect();
-      if (event.clientX >= bounds.left && event.clientX <= bounds.right) return;
+      if (
+        event.clientX >= bounds.left &&
+        event.clientX <= bounds.right &&
+        event.clientY >= bounds.top &&
+        event.clientY <= bounds.bottom
+      ) {
+        return;
+      }
       // Reuse the Escape handler so a pending submission can prevent dismissal.
       if (drawer.dispatchEvent(new Event('cancel', { cancelable: true }))) drawer.close();
     });

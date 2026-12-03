@@ -360,6 +360,13 @@ test(
         assert.equal(damaged.duid, otherDriver.id);
         assert.equal(damaged.exception_reason, '外箱破損');
         assert.equal(damaged.exception_by, otherDriver.id);
+        const damagedForAdmin = (await call('/api/orders?field=orderId&q=' + damagedId, a)).data
+          .orders[0];
+        assert.equal(damagedForAdmin.exceptionByName, 'Chan Test');
+        const damagedForCustomer = (await call('/api/orders?field=orderId&q=' + damagedId, c)).data
+          .orders[0];
+        assert.equal(damagedForCustomer.exceptionByName, 'Chan');
+        assert.equal(JSON.stringify(damagedForCustomer).includes('driver_two'), false);
         assert.equal(
           (await listDrivers(database)).find((row) => row.id === otherDriver.id).activeOrderCount,
           0,
@@ -414,6 +421,11 @@ test(
           await database.query('SELECT delivered_at FROM lms2.orders WHERE oid = $1', [returnedId])
         ).rows[0].delivered_at;
         assert.ok(deliveredAt);
+        assert.equal(
+          (await call('/api/orders?field=orderId&q=' + returnedId, c)).data.orders[0]
+            .withinReturnWindow,
+          true,
+        );
         assert.equal((await call(`/api/orders/${returnedId}/return-request`, a, {})).status, 403);
         assert.equal((await call(`/api/orders/${returnedId}/return-request`, c2, {})).status, 404);
         const within = await call(`/api/orders/${returnedId}/return-request`, c, {});
@@ -455,6 +467,11 @@ test(
           "UPDATE lms2.orders SET delivered_at = now() - interval '8 days' WHERE oid = $1",
           [returnedId],
         );
+        assert.equal(
+          (await call('/api/orders?field=orderId&q=' + returnedId, c)).data.orders[0]
+            .withinReturnWindow,
+          false,
+        );
         assert.equal((await call(`/api/orders/${returnedId}/return-request`, c, {})).status, 400);
         assert.equal(
           (
@@ -481,6 +498,13 @@ test(
           ).data.order.status,
           7,
         );
+        const resolvedForAdmin = (await call('/api/orders?field=orderId&q=' + returnedId, a)).data
+          .orders[0];
+        assert.equal(resolvedForAdmin.exceptionByName, 'admin_test');
+        const resolvedForCustomer = (await call('/api/orders?field=orderId&q=' + returnedId, c))
+          .data.orders[0];
+        assert.equal(resolvedForCustomer.exceptionByName, null);
+        assert.equal(JSON.stringify(resolvedForCustomer).includes('admin_test'), false);
       },
     );
   },

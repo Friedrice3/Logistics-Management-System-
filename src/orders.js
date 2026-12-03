@@ -12,6 +12,33 @@ import {
   readReturnRequest,
 } from './order-validation.js';
 
+function exceptionActorName(row, role) {
+  if (!row.exception_by) return null;
+  if (row.exception_by.startsWith('C')) {
+    return (
+      [row.exception_customer_family_name, row.exception_customer_given_name]
+        .filter(Boolean)
+        .join(' ') ||
+      row.exception_customer_name ||
+      null
+    );
+  }
+  if (row.exception_by.startsWith('S')) {
+    if (role === 3) {
+      return (
+        [row.exception_staff_family_name, row.exception_staff_given_name]
+          .filter(Boolean)
+          .join(' ') || null
+      );
+    }
+    return row.exception_staff_family_name || null;
+  }
+  if (row.exception_by.startsWith('A')) {
+    return role === 3 ? row.exception_admin_name || null : null;
+  }
+  return null;
+}
+
 function publicOrder(row, role) {
   const common = {
     id: String(row.oid),
@@ -45,9 +72,12 @@ function publicOrder(row, role) {
     createdAt: row.cdate,
     updatedAt: row.up_date,
     deliveredAt: row.delivered_at || null,
+    withinReturnWindow:
+      typeof row.within_return_window === 'boolean' ? row.within_return_window : null,
     exceptionReason: row.exception_reason || '',
     exceptionNote: row.exception_note || '',
     exceptionBy: row.exception_by || null,
+    exceptionByName: exceptionActorName(row, role),
     package: {
       name: row.package_name,
       type: Number(row.package_type),
@@ -92,15 +122,31 @@ export async function listOrders(database, user, query = {}) {
       : `o.*, a.adreen, a.name AS recipient_name, a.tel, a.pcode, a.type AS address_type,
        c.uname AS customer_name, c.fname AS customer_family_name,
        s.fname AS driver_family_name${user.role === 3 ? ', s.lname AS driver_given_name' : ''},
+       CASE
+         WHEN o.status = 4
+           THEN COALESCE(o.delivered_at, o.up_date, o.cdate) >= now() - interval '7 days'
+         ELSE NULL
+       END AS within_return_window,
+       ec.uname AS exception_customer_name,
+       ec.fname AS exception_customer_family_name,
+       ec.lname AS exception_customer_given_name,
+       es.fname AS exception_staff_family_name${user.role === 3 ? ', es.lname AS exception_staff_given_name, ea.aname AS exception_admin_name' : ''},
        p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height`;
   const limit = bind(search.pageSize);
   const offset = bind((page - 1) * search.pageSize);
+  const detailJoins =
+    user.role === 2
+      ? ''
+      : `JOIN lms2.packages p ON p.uuid = o.puuid
+     LEFT JOIN lms2.staff s ON s.uid = o.duid
+     LEFT JOIN lms2.customers ec ON ec.uid = o.exception_by
+     LEFT JOIN lms2.staff es ON es.uid = o.exception_by${user.role === 3 ? '\n     LEFT JOIN lms2.admins ea ON ea.uid = o.exception_by' : ''}`;
   const result = await database.query(
     `SELECT ${selected}
      FROM lms2.orders o
      JOIN lms2.addresses a ON a.uuid = o.auuid
      JOIN lms2.customers c ON c.uid = o.cuid
-     ${user.role === 2 ? '' : 'JOIN lms2.packages p ON p.uuid = o.puuid LEFT JOIN lms2.staff s ON s.uid = o.duid'}
+     ${detailJoins}
      ${where} ORDER BY o.cdate DESC, o.oid DESC LIMIT ${limit} OFFSET ${offset}`,
     parameters,
   );

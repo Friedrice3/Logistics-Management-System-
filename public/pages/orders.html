@@ -334,6 +334,10 @@
             <fieldset class="drawer-section">
               <legend id="order-exception-legend">原因</legend>
               <p id="order-exception-summary" class="order-exception-summary"></p>
+              <div id="order-exception-context" class="order-exception-context" hidden>
+                <p id="order-exception-context-label" class="order-exception-context-label"></p>
+                <p id="order-exception-context-body" class="order-exception-context-body"></p>
+              </div>
               <p id="order-exception-hint" class="field-help" role="note"></p>
               <label id="order-exception-label" for="order-exception-text">原因</label>
               <textarea id="order-exception-text" rows="5" maxlength="300"></textarea>
@@ -477,11 +481,9 @@
                     </svg>
                   </span>
                   <p class="order-proof-empty-title">尚未有配送照片</p>
-                  <p class="order-proof-empty-text">目前只記錄配送狀態，未儲存簽收照片。</p>
-                </div>
-                <div class="order-proof-note">
-                  <strong>尚未啟用照片功能</strong>
-                  <p>目前只保存配送狀態；簽收照片會在功能啟用後顯示。</p>
+                  <p class="order-proof-empty-text">
+                    目前只保存配送狀態；照片儲存功能啟用後，簽收與異常舉證照片會顯示於此。
+                  </p>
                 </div>
               </aside>
             </div>

@@ -1,7 +1,7 @@
 import { request } from '../shared/api.js';
 import { setFormBusy, showFeedback } from '../shared/workspace.js';
 import { openDrawer } from '../shared/drawers.js';
-import { deliveryLabels, statusLabels } from './view.js';
+import { deliveryLabels, exceptionActorLabel, statusLabels } from './view.js';
 
 const get = (id) => document.getElementById(id);
 function option(value, label) {
@@ -36,6 +36,9 @@ export function initOrderForms({ onSaved, onError }) {
   const exceptionHeading = get('order-exception-heading');
   const exceptionDescription = get('order-exception-description');
   const exceptionSummary = get('order-exception-summary');
+  const exceptionContext = get('order-exception-context');
+  const exceptionContextLabel = get('order-exception-context-label');
+  const exceptionContextBody = get('order-exception-context-body');
   let allowed = false;
   let role = null;
   let addresses = new Map();
@@ -262,6 +265,7 @@ export function initOrderForms({ onSaved, onError }) {
   });
 
   function withinReturnWindow(order) {
+    if (typeof order.withinReturnWindow === 'boolean') return order.withinReturnWindow;
     const reference = order.deliveredAt || order.updatedAt || order.createdAt;
     if (!reference) return false;
     return Date.now() - new Date(reference).getTime() <= 7 * 24 * 60 * 60 * 1000;
@@ -278,6 +282,8 @@ export function initOrderForms({ onSaved, onError }) {
     minLength,
     submitLabel,
     placeholder,
+    contextLabel = '',
+    contextBody = '',
   }) {
     exceptionMode = mode;
     exceptionId = order.id;
@@ -287,6 +293,10 @@ export function initOrderForms({ onSaved, onError }) {
     exceptionHeading.textContent = heading;
     exceptionDescription.textContent = `訂單 #${order.id} · ${order.address}`;
     exceptionSummary.textContent = `目前狀態：${statusLabels[order.status] || '未知狀態'}`;
+    const hasContext = Boolean(contextBody?.trim());
+    exceptionContext.hidden = !hasContext;
+    exceptionContextLabel.textContent = hasContext ? contextLabel : '';
+    exceptionContextBody.textContent = hasContext ? contextBody : '';
     exceptionLegend.textContent = legend;
     exceptionLabel.textContent = label;
     exceptionHint.textContent = hint;
@@ -441,10 +451,16 @@ export function initOrderForms({ onSaved, onError }) {
         placeholder: within
           ? '可留空，系統會記錄為 7 天無理由退件。'
           : '請說明退件原因（至少 10 字）。',
+        contextLabel: order.exceptionNote ? '上次退件審核備註' : '',
+        contextBody: order.exceptionNote || '',
       });
     },
     showResolution(order, action) {
       if (role !== 3) return;
+      const reasonTitle = order.status === 5 ? '回報損壞原因' : '客戶申請退件原因';
+      const actor = exceptionActorLabel(order);
+      const contextLabel = actor ? `${reasonTitle} · ${actor}` : reasonTitle;
+      const contextBody = order.exceptionReason || '';
       if (action === 'reject_return') {
         openException({
           order,
@@ -457,6 +473,8 @@ export function initOrderForms({ onSaved, onError }) {
           minLength: 1,
           submitLabel: '確認拒絕',
           placeholder: '請說明拒絕退件的原因。',
+          contextLabel,
+          contextBody,
         });
       } else {
         openException({
@@ -470,6 +488,8 @@ export function initOrderForms({ onSaved, onError }) {
           minLength: 0,
           submitLabel: '確認完成退貨',
           placeholder: '可選填退貨處理備註。',
+          contextLabel,
+          contextBody,
         });
       }
     },
