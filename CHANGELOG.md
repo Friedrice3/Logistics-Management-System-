@@ -7,7 +7,19 @@
 - 確認送達沿用現有訂單接口；規劃不修改訂單或收件地址，沒有新增資料表。
 - 加入行車路線服務的權限、資料範圍、異常處理及排序基本測試，適配手機版。
 
-## 2026-11-07｜未發佈｜單一 Session 登入
+## 2026-12-02｜已發佈｜訂單異常與退件處理
+
+- 訂單狀態由 1–4 擴充至 1–7，新增 `DAMAGED_RETURN`（5）、`RETURN_REQUESTED`（6）及 `RETURNED`（7）。
+- Admin 可標記狀態 1/2/3 訂單損壞、確認狀態 5/6 退貨，或拒絕狀態 6 退件；Driver 只可回報自己負責的狀態 2/3 訂單。
+- Customer 可為自己的已送達訂單申請退件；7 天內原因選填，超過 7 天須填 10–300 字詳細原因，界線以資料庫時間計算。
+- 拒絕退件會恢復 `DELIVERED` 並保留原 `delivered_at`；確認送達時同步寫入 `delivered_at`。
+- 狀態 2/3 轉為 5 後即釋放司機接單名額；相關容量查詢仍只計算狀態 2/3。
+- 新增 `delivered_at`、`exception_reason`、`exception_note`、`exception_by` 欄位及 003 migration；啟動時會檢查欄位是否已套用。回滾時若仍有狀態 5–7 的訂單，舊約束會使整個 migration 自動回滾。
+- 新增 `POST /api/orders/:id/damage`、`/return-request`、`/resolve-exception`，全部經 Session 及同源 JSON 檢查。
+- 前端補齊狀態 5/6/7 篩選、標籤、角色操作按鈕與異常原因／備註詳情；新增異常處理表單彈窗。
+- 新增單元及整合測試，`npm test` 現有 34 項全部通過。
+
+## 2026-11-07｜已發佈｜單一 Session 登入
 
 - 同一帳戶的新登入會替換舊 Session，舊 Cookie 在下一次 API 請求時失效。
 - 加入 Session 唯一限制，以及既有資料庫的升級和回滾 SQL。

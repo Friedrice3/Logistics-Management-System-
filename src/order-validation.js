@@ -4,6 +4,9 @@ export const ORDER_STATUSES = {
   2: 'ASSIGNED',
   3: 'OUT_FOR_DELIVERY',
   4: 'DELIVERED',
+  5: 'DAMAGED_RETURN',
+  6: 'RETURN_REQUESTED',
+  7: 'RETURNED',
 };
 
 export function orderError(message, status = 400) {
@@ -36,7 +39,7 @@ export function orderId(value) {
 }
 
 function choice(value, values, label, fallback) {
-  const number = typeof value === 'string' && /^[1-4]$/.test(value) ? Number(value) : value;
+  const number = typeof value === 'string' && /^[1-7]$/.test(value) ? Number(value) : value;
   const selected = number === undefined ? fallback : number;
   if (!values.includes(selected)) throw orderError(`請選擇有效的${label}。`);
   return selected;
@@ -106,6 +109,54 @@ export function readOrder(body) {
   return { customerId, addressId, address, parcel };
 }
 
+export function readDamageReport(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw orderError('請填寫包裹損壞資料。');
+  }
+  return { reason: text(body.reason, '損壞原因', 300) };
+}
+
+export function readReturnRequest(body, { requireDetailedReason = false } = {}) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw orderError('請填寫退件申請資料。');
+  }
+  const detailedReasonError = '送達超過 7 天申請退件，請提供至少 10 字的詳細原因。';
+  if (body.reason === undefined || body.reason === null || body.reason === '') {
+    if (requireDetailedReason) throw orderError(detailedReasonError);
+    return '';
+  }
+  if (typeof body.reason !== 'string') throw orderError('退件原因格式不正確。');
+  const reason = body.reason.trim();
+  if (!reason) {
+    if (requireDetailedReason) throw orderError(detailedReasonError);
+    return '';
+  }
+  if (reason.length > 300) throw orderError('退件原因最多 300 字。');
+  if (requireDetailedReason && reason.length < 10) throw orderError(detailedReasonError);
+  return reason;
+}
+
+export function readExceptionResolution(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw orderError('請填寫異常處理資料。');
+  }
+  if (!['confirm_return', 'reject_return'].includes(body.action)) {
+    throw orderError('請選擇有效的處理方式。');
+  }
+  const rejecting = body.action === 'reject_return';
+  const blankOptionalNote =
+    !rejecting &&
+    (body.note === undefined ||
+      body.note === null ||
+      (typeof body.note === 'string' && body.note.trim() === ''));
+  return {
+    action: body.action,
+    note: blankOptionalNote
+      ? ''
+      : text(body.note, rejecting ? '拒絕原因' : '處理備註', 300, !rejecting),
+  };
+}
+
 export function readOrderSearch(query, role) {
   const field = query.field ?? 'orderId';
   const fields =
@@ -118,7 +169,7 @@ export function readOrderSearch(query, role) {
     if (field === 'orderId') value = orderId(value);
     if (field === 'customerId') value = accountId(value, 'C');
     if (field === 'driverId') value = accountId(value, 'S');
-    if (field === 'status') value = choice(value, [1, 2, 3, 4], '訂單狀態');
+    if (field === 'status') value = choice(value, [1, 2, 3, 4, 5, 6, 7], '訂單狀態');
   }
   const page = query.page ?? '1';
   if (typeof page !== 'string' || !/^[1-9][0-9]{0,5}$/.test(page)) throw orderError('頁碼不正確。');

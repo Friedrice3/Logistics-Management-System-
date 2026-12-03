@@ -1,18 +1,21 @@
 # Before read and use this repo
+
 ```
-目前tech stack:     
-backend : node.js (javascript)      
+目前tech stack:
+backend : node.js (javascript)
 frontend : html + css
-DB : supabase (postgresSQL);我知道文檔裡原來寫的是 oracle sql語法 ,我會找東西轉譯 不用擔心正常寫就行了      
-現在有什麼？： 一個login ，資料存在了supabase   
-怎麼連接？： 找我 'FriedRice3' 要證書和access url    
-請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重  
-請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重    
-請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重         
-如果你要做事 想修改代碼 請先fork一個分支 在自己分支修改後提出 PR(Pull Request) 後通知我 我會合併    
-請不要直接修改主倉庫    
+DB : supabase (postgresSQL);我知道文檔裡原來寫的是 oracle sql語法 ,我會找東西轉譯 不用擔心正常寫就行了
+現在有什麼？： 一個login ，資料存在了supabase
+怎麼連接？： 找我 'FriedRice3' 要證書和access url
+請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
+請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
+請 絕對  不要將 數據庫證書 和 .env 推上 GitHub 後果非常嚴重
+如果你要做事 想修改代碼 請先fork一個分支 在自己分支修改後提出 PR(Pull Request) 後通知我 我會合併
+請不要直接修改主倉庫
 ```
+
 # Quick start
+
 ```sh
 git clone https://github.com/Friedrice3/Logistics-Management-System-.git
 cd Logistics-Management-System
@@ -22,11 +25,12 @@ cp .env.example .env
 [建立 certs/ 並放入數據庫證書；填好 DATABASE_CA_PATH，內容找我 或進入supabase後自行下載]
 npm start
 ```
+
 數據庫 cert在supabase點進testserver後點左邊菜單database，再點setting，有一個SSL configuration ，下載證書放到certs文件夾裡  
 database_ca_path就填這個certs的路徑  
-url在project overview，testserver字樣下面有一個網址 旁邊有個copy，點copy之後再點gēt connect,再direct connect string，往下滾第一個connect string就是，記得替換密碼（密碼還是得找我）port也是填下面顯示那個    
+url在project overview，testserver字樣下面有一個網址 旁邊有個copy，點copy之後再點gēt connect,再direct connect string，往下滾第一個connect string就是，記得替換密碼（密碼還是得找我）port也是填下面顯示那個
 
-下面的部分由ai生成 只是for看效果用 我不排除會有大改動（包括網站流程）   
+下面的部分由ai生成 只是for看效果用 我不排除會有大改動（包括網站流程）
 
 # Logistics Management System — lms2
 
@@ -78,16 +82,35 @@ url在project overview，testserver字樣下面有一個網址 旁邊有個copy�
 流程固定為：
 
 ```text
+正常流程：
 1 CREATE → 2 ASSIGNED → 3 OUT_FOR_DELIVERY → 4 DELIVERED
+
+異常／退件：
+1/2/3（Admin）或自己的 2/3（Driver）→ 5 DAMAGED_RETURN
+4 DELIVERED（Customer）→ 6 RETURN_REQUESTED
+5/6（Admin confirm_return）→ 7 RETURNED
+6（Admin reject_return）→ 4 DELIVERED（保留 delivered_at）
 ```
 
-建立後固定為 CREATE，未指派送貨員。Admin 可稍後按「指派送貨員」，從未完成訂單少於 10 張的送貨員中選擇。Driver 依序按「開始配送」、「確認送達」；不能跳步、重複推進或修改別人的訂單。完成後即不佔用接單名額，所有角色均可查閱自己有權查看的已完成訂單。
+建立後固定為 CREATE，未指派送貨員。Admin 可稍後按「指派送貨員」，從未完成訂單少於 10 張的送貨員中選擇。Driver 依序按「開始配送」、「確認送達」；不能跳步、重複推進或修改別人的訂單。確認送達時會寫入 `delivered_at`。完成後即不佔用接單名額，所有角色均可查閱自己有權查看的已完成訂單。
+
+### 訂單異常與退件
+
+異常／退件狀態沿用同一張訂單表：
+
+- `5` DAMAGED_RETURN（包裹損壞準備退貨）：Admin 可將狀態 1/2/3 的訂單標記損壞；Driver 只可回報指派給自己且狀態為 2/3 的訂單。原因必填 1–300 字。
+- `6` RETURN_REQUESTED（客戶申請退件）：Customer 只可為自己的狀態 4 訂單申請。送達後 7 天內可無理由申請，原因選填，未填時記錄為「7天無理由退件」；超過 7 天則須填寫 10–300 字詳細原因。
+- `7` RETURNED（已退件）：Admin 可確認狀態 5/6 的退貨；備註選填最多 300 字。Admin 亦可拒絕狀態 6 的退件，訂單會回到狀態 4，`delivered_at` 不會被覆寫，拒絕原因必填 1–300 字。
+
+7 天界線以資料庫的 `now()` 與 `COALESCE(delivered_at, up_date, cdate)` 比較。司機接單容量仍只計算狀態 2/3，因此狀態 2/3 轉為 5 後會即時釋放名額。詳細資料彈窗會顯示送達時間、異常／退件原因、管理員備註及最後處理人 UID。
+
+現有資料庫須先執行 `npm run db:order-exceptions:up`（等於套用 `database/migrations/003-order-exceptions.up.sql`）；回滾指令為 `npm run db:order-exceptions:down`。回滾前須先將狀態 5–7 的訂單處理回 1–4，否則舊約束無法套用，整個 migration 會自動回滾；成功回滾會移除四個新欄位。全新 `npm run db:init` 會直接建立包含上述欄位的 schema。
+
+本次不新增取消、改派、修改訂單或獨立地址簿管理功能。
 
 搜尋使用完整單號／UID 比對，狀態以選單選擇；每頁 20 張。切回頁面時會重新讀取訂單，也可按「重新整理」。詳細資料使用只讀表單彈窗。窄螢幕將訂單表格排成含欄位名稱的卡片。
 
 訂單列表、詳細資料及指派選單以送貨員姓名顯示：Admin 為 FName＋LName 全名；Customer 只顯示 FName 姓氏，API 不回傳送貨員登入名稱、名字或 UID。
-
-本次不新增取消、改派、修改訂單或獨立地址簿管理功能，也不更改既有 `lms2` schema。
 
 ## 本機啟動
 
@@ -133,12 +156,12 @@ src/
   application.js  API、Session 驗證及錯誤回應
   users.js        三種帳戶的查詢、註冊、個人資料與密碼
   order-routes.js 訂單 API 路由與角色驗證
-  orders.js       訂單查詢、交易建立、派單與狀態推進
-  order-validation.js 欄位限制、搜尋條件與 cm/mm 換算
+  orders.js       訂單查詢、交易建立、派單、狀態推進與異常處理
+  order-validation.js 欄位限制、搜尋條件、異常原因與 cm/mm 換算
   auth.js         密碼雜湊與 token digest
   db.js           PostgreSQL Pool 與 TLS 設定
-database/      schema.sql（lms2 定義，由初始化腳本包在交易內執行）
-scripts/       setup.js、initialize.js
+database/      schema.sql（lms2 定義）及 migrations/（現有資料庫升級 SQL）
+scripts/       setup.js、initialize.js、migrate-*.js
 tests/         不連 Supabase 的基本自動檢查
 certs/         本機憑證，不提交
 ```
@@ -158,6 +181,9 @@ certs/         本機憑證，不提交
 - `GET /api/orders/available-drivers`：Admin 取得目前可用送貨員。
 - `POST /api/orders/:id/assign`：Admin 指派；接受 `driverId`，不接受前端指定狀態。
 - `POST /api/orders/:id/start`、`POST /api/orders/:id/deliver`：Driver 開始配送／確認送達。
+- `POST /api/orders/:id/damage`：Driver（自己的狀態 2/3 訂單）或 Admin（狀態 1/2/3）回報包裹損壞；接受 `reason`。
+- `POST /api/orders/:id/return-request`：Customer 為自己的已送達訂單申請退件；接受選填 `reason`，超過 7 天時須 10–300 字。
+- `POST /api/orders/:id/resolve-exception`：Admin 確認退貨或拒絕退件；接受 `action`（`confirm_return`／`reject_return`）及 `note`。
 - `GET /api/me`：目前帳戶。
 - `POST /api/me/profile`：修改自己的個人資料。
 - `POST /api/me/password`：修改自己的密碼，撤銷所有 Session。
@@ -172,9 +198,8 @@ npm test
 npm run format:check
 ```
 
-目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。    
+目前服務只綁定 127.0.0.1，本機 HTTP 使用 `COOKIE_SECURE=false`。\
 服務尚未提供忘記密碼、管理員建立其他類型帳戶及角色管理。
-
 
 訂單整合測試另放在 `tests/integration/orders.test.js`。只可指定獨立本機測試資料庫（名稱須以 `lms_orders_test_` 開頭），測試自行建立 schema；不可使用已有的專案資料庫，也不讀取 `.env`：
 
@@ -183,8 +208,7 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
   node --test tests/integration/orders.test.js
 ```
 
-本機 PostgreSQL 測試帳戶需要能建立 schema，且有 `anon`／`authenticated` 角色供現有建表 SQL 撤銷權限。測試涵蓋三角色權限、地址歸屬、完整狀態流程、尺寸換算、交易回滾，以及 9 張訂單時同時派單只能再成功 1 張。
-
+本機 PostgreSQL 測試帳戶需要能建立 schema，且有 `anon`／`authenticated` 角色供現有建表 SQL 撤銷權限。測試涵蓋三角色權限、地址歸屬、完整狀態流程、尺寸換算、交易回滾、9 張訂單時同時派單只能再成功 1 張，以及損壞回報、7 天退件規則、拒絕退件保留 `delivered_at` 與司機名額釋放。
 
 ## 郵件重設密碼
 

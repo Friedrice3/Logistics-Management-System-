@@ -139,12 +139,30 @@ get('orders-next').addEventListener('click', () => {
 
 get('order-table-body').addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]');
-  if (!button || button.disabled) return;
+  if (!button) {
+    // Clicking anywhere else on a row is a shortcut for the details action.
+    const row = event.target.closest('tr[data-order-id]');
+    if (row && currentUser.role !== 2) {
+      const order = ordersById.get(row.dataset.orderId);
+      if (order) showOrderDetails(order);
+    }
+    return;
+  }
+  if (button.disabled) return;
   const order = ordersById.get(button.dataset.orderId);
   if (!order) return;
   const action = button.dataset.action;
   if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order);
   if (action === 'assign' && currentUser.role === 3) return forms.showAssign(order);
+  if (action === 'damage' && [2, 3].includes(currentUser.role)) return forms.showDamage(order);
+  if (action === 'return-request' && currentUser.role === 1) return forms.showReturn(order);
+  if (['confirm-return', 'reject-return'].includes(action)) {
+    if (currentUser.role !== 3) return;
+    return forms.showResolution(
+      order,
+      action === 'confirm-return' ? 'confirm_return' : 'reject_return',
+    );
+  }
   if (currentUser.role !== 2 || !['start', 'deliver'].includes(action)) return;
   button.disabled = true;
   const label = button.textContent;

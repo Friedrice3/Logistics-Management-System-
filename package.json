@@ -10,6 +10,8 @@
     "db:init": "node --env-file=.env scripts/setup.js",
     "db:password-reset:up": "node --env-file=.env scripts/migrate-password-reset.js up",
     "db:password-reset:down": "node --env-file=.env scripts/migrate-password-reset.js down",
+    "db:order-exceptions:up": "node --env-file=.env scripts/migrate-order-exceptions.js up",
+    "db:order-exceptions:down": "node --env-file=.env scripts/migrate-order-exceptions.js down",
     "test": "node --test tests/*.test.js",
     "format": "prettier --write \"public/**/*.{html,css,js}\" \"src/**/*.js\" \"scripts/**/*.js\" \"tests/**/*.js\" package.json .prettierrc.json",
     "format:check": "prettier --check \"public/**/*.{html,css,js}\" \"src/**/*.js\" \"scripts/**/*.js\" \"tests/**/*.js\" package.json .prettierrc.json"
