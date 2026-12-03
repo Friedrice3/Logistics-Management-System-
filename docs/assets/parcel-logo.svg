@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Parcel Logo">
+  <rect x="4" y="4" width="152" height="152" rx="38" fill="#176b52" />
+  <path
+    fill="#ffffff"
+    fill-rule="evenodd"
+    d="M 50 38 H 88 C 107 38 118 48 118 65 C 118 82 107 92 88 92 H 70 V 124 H 50 Z M 70 54 V 76 H 86 C 94 76 98 72 98 65 C 98 58 94 54 86 54 Z"
+  />
+</svg>
