@@ -1,4 +1,5 @@
 import { request } from './shared/api.js';
+import { createPhotoPicker, uploadOrderPhotoFile } from './shared/photos.js';
 import {
   initWorkspace,
   notify,
@@ -38,6 +39,14 @@ let lastPage = 1;
 let ordersById = new Map();
 let deliverOrder = null;
 let deliverBusy = false;
+const deliverPhotoPicker = createPhotoPicker({
+  input: get('order-deliver-photo'),
+  previewWrap: get('order-deliver-photo-preview'),
+  previewImg: get('order-deliver-photo-img'),
+  previewMeta: get('order-deliver-photo-meta'),
+  clearButton: get('order-deliver-photo-clear'),
+  onError: (message) => showFeedback(deliverFeedback, message),
+});
 
 function onError(error, element = feedback) {
   if (error.status === 401) redirectToLogin({ message: error.message });
@@ -336,6 +345,7 @@ function openDeliverConfirmation(order) {
   deliverOrder = order;
   get('order-deliver-id').textContent = `#${order.id}`;
   get('order-deliver-address').textContent = order.address;
+  deliverPhotoPicker.reset();
   showFeedback(deliverFeedback, '');
   document.documentElement.classList.add('drawer-open');
   deliverDialog.showModal();
@@ -349,23 +359,42 @@ deliverDialog.addEventListener('close', () => {
   if (!document.querySelector('dialog.drawer[open]')) {
     document.documentElement.classList.remove('drawer-open');
   }
-  if (!deliverBusy) deliverOrder = null;
+  if (!deliverBusy) {
+    deliverOrder = null;
+    deliverPhotoPicker.reset();
+  }
 });
 deliverCancel.addEventListener('click', () => deliverDialog.close());
 deliverForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (deliverBusy || !deliverOrder) return;
   const order = deliverOrder;
+  const photoFile = deliverPhotoPicker.getFile();
   deliverBusy = true;
   deliverForm.setAttribute('aria-busy', 'true');
   deliverConfirm.disabled = true;
   deliverCancel.disabled = true;
-  deliverConfirm.textContent = '更新中…';
+  deliverPhotoPicker.setDisabled(true);
+  deliverConfirm.textContent = photoFile ? '更新並上傳照片中…' : '更新中…';
   showFeedback(deliverFeedback, '');
   try {
     await request(`/api/orders/${order.id}/deliver`, { method: 'POST', body: {} });
+    let message = `訂單 ${order.id} 已確認送達。`;
+    if (photoFile) {
+      try {
+        await uploadOrderPhotoFile(order.id, 'delivery', photoFile);
+        message = `訂單 ${order.id} 已確認送達並上傳簽收照片。`;
+      } catch (photoError) {
+        if (photoError.status === 401) {
+          onError(photoError);
+          return;
+        }
+        message = `訂單 ${order.id} 已確認送達，但照片上傳失敗：${photoError.message}`;
+      }
+    }
+    deliverPhotoPicker.reset();
     deliverDialog.close();
-    notify(`訂單 ${order.id} 已確認送達。`);
+    notify(message);
     await loadOrders();
   } catch (error) {
     if (error.status === 401) {
@@ -379,6 +408,7 @@ deliverForm.addEventListener('submit', async (event) => {
     deliverForm.setAttribute('aria-busy', 'false');
     deliverConfirm.disabled = false;
     deliverCancel.disabled = false;
+    deliverPhotoPicker.setDisabled(false);
     deliverConfirm.textContent = '確認已送達';
     if (!deliverDialog.open) deliverOrder = null;
   }

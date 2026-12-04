@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-64%20Unit%20%2B%209%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-70%20Unit%20%2B%2010%20PG-176b52?style=flat-square" alt="Tests" />
   </p>
   <p>
     <a href="./README.md">繁體中文</a> | <strong>English</strong>
@@ -53,14 +53,16 @@ npm start
 
 Open the URL printed in the terminal (e.g., `http://localhost:3001/login`). Do not open HTML files directly or via Live Server.
 
-- **Fresh schema setup**: `npm run db:init` applies `database/schema.sql` to create all 9 tables under `lms2`. First-time initial Admin bootstrapping requires `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` in `.env` (default login name: `Admin`).
+- **Fresh schema setup**: `npm run db:init` applies `database/schema.sql` to create all 10 tables under `lms2`. First-time initial Admin bootstrapping requires `BOOTSTRAP_EMAIL` and `BOOTSTRAP_PASSWORD` in `.env` (default login name: `Admin`).
 - **Existing database upgrades**: Run the migrations in order:
   ```sh
   npm run db:password-reset:up
   npm run db:order-exceptions:up
   npm run db:order-exception-audit:up
+  npm run db:order-photos:up
   ```
-  Rollback scripts are `db:order-exception-audit:down`, `db:order-exceptions:down`, and `db:password-reset:down` (orders in statuses 5–7 must be resolved back to 1–4 before rolling back `003`).
+  Rollback scripts are `db:order-photos:down`, `db:order-exception-audit:down`, `db:order-exceptions:down`, and `db:password-reset:down` (orders in statuses 5–7 must be resolved back to 1–4 before rolling back `003`).
+- **Proof photo storage (optional)**: Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `ORDER_PHOTOS_BUCKET=order-photos` (private bucket, 2 MB max, JPEG/PNG/WebP) in `.env`. Images are proxied through same-origin API endpoints so the project URL is never exposed to browsers.
 - **Reverse-proxy deployment**: Defaults to `HOST=127.0.0.1` and `COOKIE_SECURE=false`. Set `HOST`, `COOKIE_SECURE=true`, and `TRUST_PROXY` behind HTTPS proxies.
 
 ---
@@ -90,7 +92,8 @@ Exception / Return Flow (audited atomically in lms2.order_events):
 
 - Package dimensions are entered/displayed in `cm` (up to 3 decimals) and stored in `mm` using integer arithmetic to avoid floating-point drift; weight range is `0.01–999.99 kg`.
 - The 7-day return window compares database `now()` against `COALESCE(delivered_at, up_date, cdate)`. Character limits count Unicode code points to match PostgreSQL `char_length()`.
-- Strict role privacy: Customers never receive internal `exceptionBy` / `actorUid` fields; Drivers only receive delivery addresses, customer surnames, and the last 4 digits of recipient phone numbers.
+- Strict role privacy: Customers never receive internal `exceptionBy` / `actorUid` / `uploadedBy` fields; Drivers only receive delivery addresses, customer surnames, and the last 4 digits of recipient phone numbers.
+- **Delivery & exception proof photos (`lms2.order_photos`)**: Optional photo uploads when confirming delivery, reporting damage, or requesting a return. The client automatically resizes/compresses large photos (> 1.5 MB) via `<canvas>` to ≤ 1600px and ≤ 2 MB; the backend verifies binary magic bytes and role ownership, then proxies images into the Order Details `DELIVERY PROOF` gallery and lightbox.
 
 ---
 
@@ -120,7 +123,9 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 | `POST /api/admin/admins` | Admin | Create an Admin account (`A*`) with password re-authentication |
 | `GET /api/orders` | Role-scoped | Search & paginate orders with role-specific counters |
 | `POST /api/orders` | Admin | Atomically create address, package, and `CREATE` order |
-| `GET /api/orders/:id` | Admin / Customer | Order details and newest-first `order_events` audit log |
+| `GET /api/orders/:id` | Admin / Customer | Order details, `order_events` audit log, and `photos` list |
+| `POST /api/orders/:id/photos?kind=...` | Role-scoped | Upload `delivery`, `damage`, or `return` proof photo (2 MB max, magic-byte checked) |
+| `GET /api/orders/:id/photos/:photoId` | Role-scoped | Role-checked same-origin proxy streaming of private order photos |
 | `GET /api/orders/customers?q=...` | Admin | Look up customer accounts |
 | `GET /api/orders/customers/:id/addresses` | Admin | List saved addresses for a customer |
 | `GET /api/orders/available-drivers` | Admin | List drivers under the 10-order capacity limit |
@@ -142,7 +147,7 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 public/
   pages/       login.html, register.html, forgot-password.html, reset-password.html,
                orders.html, routes.html, drivers.html, admins.html, profile.html, password.html
-  js/          Page modules; shared/ (api, workspace, drawers), orders/, routes/
+  js/          Page modules; shared/ (api, workspace, drawers, password, photos), orders/, routes/
   css/         base.css, auth.css, workspace.css, drawers.css, orders.css, routes.css
 src/
   server.js            HTTP startup, environment/schema checks, graceful shutdown
@@ -150,13 +155,15 @@ src/
   users.js             Account queries, registration, re-authenticated Admin creation, profile/password
   password-reset.js    Email password recovery and token lifecycle
   orders.js            Transactional order creation, assignment locking, state machine, audit events
-  order-routes.js      Order API routes and role guards
+  order-photos.js      Proof photo RBAC, orphan-cleanup persistence, and proxy streaming
+  order-routes.js      Order & photo API routes and role guards
   order-validation.js  Field limits, search parsing, Unicode length checks, cm/mm conversion
+  storage.js           Supabase Storage REST client, magic-byte detector, and in-memory test store
   delivery-routes.js   Driver route planning API
   routing/             Geocoding, OSRM matrix/route client, Held–Karp stop optimization
   auth.js / db.js      scrypt hashing, SHA-256 token digest, PostgreSQL pool & TLS config
   rate-limit.js / mailer.js
-database/      schema.sql (9 lms2 tables) and migrations/ (002–004 up/down SQL)
+database/      schema.sql (10 lms2 tables) and migrations/ (002–005 up/down SQL)
 scripts/       setup.js, initialize.js, migrate-*.js
 tests/         Offline unit & secret-hygiene tests; integration/orders.test.js (local PostgreSQL)
 docs/assets/   README brand artwork
@@ -168,7 +175,7 @@ certs/         Local TLS certificate directory (.gitignored, never committed)
 ## Testing & Verification
 
 ```sh
-npm test                  # 64 offline unit, RBAC, rate-limit, and secret-hygiene tests
+npm test                  # 70 offline unit, RBAC, rate-limit, and secret-hygiene tests
 npm run format:check      # Prettier code style check
 ```
 
@@ -179,11 +186,11 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
   node --test tests/integration/orders.test.js
 ```
 
-> The local test PostgreSQL instance must allow creating schemas and have `anon` and `authenticated` roles present for the schema's `REVOKE` statement. The suite verifies role isolation, concurrent assignment capping, exception audit history, UID privacy, Admin directory listing, and password re-authentication.
+> The local test PostgreSQL instance must allow creating schemas and have `anon` and `authenticated` roles present for the schema's `REVOKE` statement. The suite verifies role isolation, concurrent assignment capping, exception audit history, UID privacy, Admin directory listing, password re-authentication, and proof photo upload/streaming.
 
 ### Out of Current Scope
 
-- Deleting/deactivating Admin accounts, role changes, order cancellation/reassignment/editing, standalone address book management, and delivery proof photo uploads.
+- Deleting/deactivating Admin accounts, role changes, order cancellation/reassignment/editing, standalone address book management, and live parcel location tracking.
 
 ---
 

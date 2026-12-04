@@ -64,3 +64,43 @@ test('004 audit migration, schema and npm scripts stay consistent', async () => 
   assert.match(server, /orders_status_check/);
   assert.match(server, /orders_driver_status_check/);
 });
+
+test('005 order photos migration, schema, server check and npm scripts stay consistent', async () => {
+  const [up, down, schema, script, packageJson, server] = await Promise.all([
+    read('database/migrations/005-order-photos.up.sql'),
+    read('database/migrations/005-order-photos.down.sql'),
+    read('database/schema.sql'),
+    read('scripts/migrate-order-photos.js'),
+    read('package.json'),
+    read('src/server.js'),
+  ]);
+  const scripts = JSON.parse(packageJson).scripts;
+
+  assert.match(up, /^BEGIN;/);
+  assert.match(up, /COMMIT;\s*$/);
+  assert.match(up, /CREATE TABLE IF NOT EXISTS lms2\.order_photos/);
+  assert.match(up, /oid bigint NOT NULL REFERENCES lms2\.orders\(oid\) ON DELETE CASCADE/);
+  assert.match(up, /uploaded_by varchar\(19\) NOT NULL REFERENCES lms2\.passwords\(uid\)/);
+  assert.match(up, /order_photos_oid_created_idx/);
+  assert.match(up, /REVOKE ALL ON TABLE lms2\.order_photos FROM PUBLIC, anon, authenticated/);
+
+  assert.match(down, /^BEGIN;/);
+  assert.match(down, /COMMIT;\s*$/);
+  assert.match(down, /DROP INDEX IF EXISTS lms2\.order_photos_oid_created_idx/);
+  assert.match(down, /DROP TABLE IF EXISTS lms2\.order_photos/);
+
+  assert.match(schema, /CREATE TABLE lms2\.order_photos/);
+  assert.match(schema, /order_photos_oid_created_idx/);
+
+  assert.match(script, /005-order-photos\.\$\{direction\}\.sql/);
+  assert.equal(
+    scripts['db:order-photos:up'],
+    'node --env-file=.env scripts/migrate-order-photos.js up',
+  );
+  assert.equal(
+    scripts['db:order-photos:down'],
+    'node --env-file=.env scripts/migrate-order-photos.js down',
+  );
+  assert.match(server, /lms2\.order_photos/);
+  assert.match(server, /order_photos_oid_created_idx/);
+});

@@ -1,6 +1,7 @@
 import { createApp } from './application.js';
 import { createDatabasePool } from './db.js';
 import { createMailer } from './mailer.js';
+import { createPhotoStorage } from './storage.js';
 
 let pool;
 
@@ -75,11 +76,21 @@ try {
     throw new Error('Run npm run db:order-exception-audit:up before starting this version.');
   }
 
+  const photos = await pool.query(`
+    SELECT
+      to_regclass('lms2.order_photos') IS NOT NULL AS photos_table,
+      to_regclass('lms2.order_photos_oid_created_idx') IS NOT NULL AS photos_index
+  `);
+  if (Object.values(photos.rows[0]).some((present) => !present)) {
+    throw new Error('Run npm run db:order-photos:up before starting this version.');
+  }
+
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',
     trustProxy: process.env.TRUST_PROXY,
     mailer: createMailer(),
+    photoStorage: createPhotoStorage(),
   });
 
   const server = app.listen(port, host, (error) => {

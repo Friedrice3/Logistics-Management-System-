@@ -1,5 +1,6 @@
 import { request } from '../shared/api.js';
 import { openDrawer } from '../shared/drawers.js';
+import { PHOTO_KIND_LABELS, formatPhotoSize } from '../shared/photos.js';
 
 export const statusLabels = {
   1: '已建立',
@@ -246,9 +247,142 @@ const eventActionLabels = {
 let detailRevision = 0;
 let detailRole = null;
 let detailActionHandler = null;
+let detailPhotos = [];
+let lightboxIndex = 0;
 const detailsDialog = document.getElementById('order-details-dialog');
+const lightboxDialog = document.getElementById('order-photo-lightbox');
+const lightboxImage = document.getElementById('order-lightbox-image');
+const lightboxKind = document.getElementById('order-lightbox-kind');
+const lightboxMeta = document.getElementById('order-lightbox-meta');
+const lightboxNav = document.getElementById('order-lightbox-nav');
+const lightboxPrev = document.getElementById('order-lightbox-prev');
+const lightboxNext = document.getElementById('order-lightbox-next');
+const lightboxCounter = document.getElementById('order-lightbox-counter');
+const lightboxClose = document.getElementById('order-lightbox-close');
+
+function photoUploaderLabel(photo) {
+  const roleLabel = photo.uploadedByRole || '';
+  const name = photo.uploadedByName?.trim();
+  if (photo.uploadedBy) {
+    if (roleLabel && name) return `${roleLabel} ${name} (${photo.uploadedBy})`;
+    if (roleLabel) return `${roleLabel} (${photo.uploadedBy})`;
+    return photo.uploadedBy;
+  }
+  if (roleLabel && name) return `${roleLabel} ${name}`;
+  return roleLabel || name || '';
+}
+
+function renderLightbox() {
+  const photo = detailPhotos[lightboxIndex];
+  if (!photo) return;
+  lightboxImage.src = photo.url;
+  lightboxImage.alt = `${PHOTO_KIND_LABELS[photo.kind] || '訂單照片'} #${lightboxIndex + 1}`;
+  lightboxKind.textContent = PHOTO_KIND_LABELS[photo.kind] || '訂單照片';
+  lightboxKind.className = `status-label order-photo-kind-${photo.kind}`;
+  const parts = [formatDate(photo.createdAt)];
+  const uploader = photoUploaderLabel(photo);
+  if (uploader) parts.push(uploader);
+  if (photo.sizeBytes) parts.push(formatPhotoSize(photo.sizeBytes));
+  lightboxMeta.textContent = parts.join(' · ');
+  const multiple = detailPhotos.length > 1;
+  lightboxNav.hidden = !multiple;
+  if (multiple) {
+    lightboxCounter.textContent = `${lightboxIndex + 1} / ${detailPhotos.length}`;
+    lightboxPrev.disabled = lightboxIndex <= 0;
+    lightboxNext.disabled = lightboxIndex >= detailPhotos.length - 1;
+  }
+}
+
+function openLightbox(index) {
+  if (!detailPhotos.length) return;
+  lightboxIndex = Math.max(0, Math.min(index, detailPhotos.length - 1));
+  renderLightbox();
+  if (!lightboxDialog.open) lightboxDialog.showModal();
+  lightboxClose.focus();
+}
+
+lightboxClose.addEventListener('click', () => lightboxDialog.close());
+lightboxPrev.addEventListener('click', () => {
+  if (lightboxIndex > 0) {
+    lightboxIndex--;
+    renderLightbox();
+  }
+});
+lightboxNext.addEventListener('click', () => {
+  if (lightboxIndex < detailPhotos.length - 1) {
+    lightboxIndex++;
+    renderLightbox();
+  }
+});
+lightboxDialog.addEventListener('click', (event) => {
+  if (event.target === lightboxDialog) lightboxDialog.close();
+});
+lightboxDialog.addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowLeft' && lightboxIndex > 0) {
+    lightboxIndex--;
+    renderLightbox();
+  } else if (event.key === 'ArrowRight' && lightboxIndex < detailPhotos.length - 1) {
+    lightboxIndex++;
+    renderLightbox();
+  }
+});
+
+function renderOrderPhotos(photos) {
+  detailPhotos = Array.isArray(photos) ? photos : [];
+  const count = detailPhotos.length;
+  document.getElementById('order-photo-count').textContent = `${count} 張`;
+  const gallery = document.getElementById('order-proof-gallery');
+  const empty = document.getElementById('order-proof-empty');
+  gallery.hidden = count === 0;
+  empty.hidden = count > 0;
+  if (count === 0) {
+    gallery.replaceChildren();
+    return;
+  }
+  const items = detailPhotos.map((photo, index) => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'order-proof-card';
+    button.setAttribute(
+      'aria-label',
+      `放大檢視${PHOTO_KIND_LABELS[photo.kind] || '照片'}（${formatDate(photo.createdAt)}）`,
+    );
+
+    const img = document.createElement('img');
+    img.className = 'order-proof-thumb';
+    img.src = photo.url;
+    img.alt = PHOTO_KIND_LABELS[photo.kind] || '訂單照片';
+    img.loading = 'lazy';
+
+    const meta = document.createElement('div');
+    meta.className = 'order-proof-card-meta';
+    const badge = document.createElement('span');
+    badge.className = `status-label order-photo-kind-${photo.kind}`;
+    badge.textContent = PHOTO_KIND_LABELS[photo.kind] || '照片';
+    const time = document.createElement('span');
+    time.className = 'order-proof-card-sub';
+    time.textContent = formatDate(photo.createdAt);
+    meta.append(badge, time);
+
+    button.append(img, meta);
+    const uploader = photoUploaderLabel(photo);
+    if (uploader) {
+      const sub = document.createElement('p');
+      sub.className = 'order-proof-card-sub';
+      sub.textContent = uploader;
+      button.append(sub);
+    }
+    button.addEventListener('click', () => openLightbox(index));
+    li.append(button);
+    return li;
+  });
+  gallery.replaceChildren(...items);
+}
+
 detailsDialog.addEventListener('close', () => {
   detailRevision++;
+  if (lightboxDialog.open) lightboxDialog.close();
 });
 
 function renderDetailActions(order) {
@@ -343,6 +477,7 @@ async function loadOrderHistory(orderId, revision, onError) {
     if (revision !== detailRevision || !detailsDialog.open) return;
     if (data.order) renderOrderDetailsContent(data.order);
     renderOrderHistory(data.events || []);
+    renderOrderPhotos(data.photos || []);
   } catch (error) {
     if (revision !== detailRevision || !detailsDialog.open) return;
     if (error.status === 401) {
@@ -430,7 +565,6 @@ function renderOrderDetailsContent(order) {
   badge.textContent = statusLabels[order.status] || '未知狀態';
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
-  document.getElementById('order-photo-count').textContent = '0 張';
   renderDetailActions(order);
 }
 
@@ -439,6 +573,7 @@ export function showOrderDetails(order, { onError, role, onAction } = {}) {
   detailActionHandler = onAction ?? null;
   const revision = ++detailRevision;
   renderOrderDetailsContent(order);
+  renderOrderPhotos([]);
   openDrawer(detailsDialog);
   document.getElementById('order-detail-fields').scrollTop = 0;
   loadOrderHistory(order.id, revision, onError);

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { createApp } from '../../src/application.js';
 import { hashPassword } from '../../src/auth.js';
+import { createMemoryPhotoStorage } from '../../src/storage.js';
 import { createCustomer, createDriver, readProfile, listDrivers } from '../../src/users.js';
 
 // Explicit opt-in; never load .env or connect to Supabase from this test.
@@ -60,7 +61,8 @@ test(
     } finally {
       admin.release();
     }
-    const app = createApp({ database, logger: { error() {} } });
+    const photoStorage = createMemoryPhotoStorage();
+    const app = createApp({ database, photoStorage, logger: { error() {} } });
     const server = await new Promise((resolve) => {
       const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
     });
@@ -651,6 +653,55 @@ test(
         assert.equal(secondLogin.status, 200);
         assert.equal((await call('/api/me', a)).status, 200);
         assert.equal((await call('/api/me', secondLogin.cookie)).status, 200);
+      },
+    );
+
+    await t.test(
+      'order proof photos upload, proxy download, RBAC privacy and storage persistence against PostgreSQL',
+      async () => {
+        const jpeg = Buffer.from([
+          0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9,
+        ]);
+        const photoOrder = (await call('/api/orders', a, payload)).data.order;
+        assert.equal(
+          (await call(`/api/orders/${photoOrder.id}/assign`, a, { driverId: otherDriver.id }))
+            .status,
+          200,
+        );
+        assert.equal((await call(`/api/orders/${photoOrder.id}/start`, d2, {})).status, 200);
+        assert.equal((await call(`/api/orders/${photoOrder.id}/deliver`, d2, {})).status, 200);
+
+        const uploadDelivery = await fetch(
+          `${base}/api/orders/${photoOrder.id}/photos?kind=delivery`,
+          {
+            method: 'POST',
+            headers: { Cookie: d2, 'Content-Type': 'image/jpeg' },
+            body: jpeg,
+          },
+        );
+        assert.equal(uploadDelivery.status, 201);
+        const { photo: deliveryPhoto } = await uploadDelivery.json();
+        assert.equal(deliveryPhoto.kind, 'delivery');
+
+        const adminDetail = (await call(`/api/orders/${photoOrder.id}`, a)).data;
+        assert.equal(adminDetail.photos.length, 1);
+        assert.equal(adminDetail.photos[0].uploadedBy, otherDriver.id);
+
+        const customerDetail = (await call(`/api/orders/${photoOrder.id}`, c)).data;
+        assert.equal(customerDetail.photos.length, 1);
+        assert.equal(Object.hasOwn(customerDetail.photos[0], 'uploadedBy'), false);
+        assert.equal(customerDetail.photos[0].uploadedByRole, '送貨員');
+
+        const downloadByOwner = await fetch(`${base}${deliveryPhoto.url}`, {
+          headers: { Cookie: c },
+        });
+        assert.equal(downloadByOwner.status, 200);
+        assert.deepEqual(Buffer.from(await downloadByOwner.arrayBuffer()), jpeg);
+
+        const downloadByOther = await fetch(`${base}${deliveryPhoto.url}`, {
+          headers: { Cookie: c2 },
+        });
+        assert.equal(downloadByOther.status, 404);
       },
     );
   },

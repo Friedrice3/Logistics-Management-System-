@@ -12,6 +12,7 @@ import {
   readOrderSearch,
   readReturnRequest,
 } from './order-validation.js';
+import { listOrderPhotos } from './order-photos.js';
 
 const ACTOR_ROLE_LABELS = { C: '客戶', S: '送貨員', A: '管理員' };
 
@@ -281,9 +282,11 @@ export async function getOrderDetails(database, user, id) {
      ORDER BY e.created_at DESC, e.id DESC`,
     [oid],
   );
+  const photos = await listOrderPhotos(database, oid, user.role);
   return {
     order: publicOrder(result.rows[0], user.role),
     events: events.rows.map((row) => publicOrderEvent(row, user.role)),
+    photos,
   };
 }
 

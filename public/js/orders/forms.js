@@ -1,4 +1,5 @@
 import { request } from '../shared/api.js';
+import { createPhotoPicker, uploadOrderPhotoFile } from '../shared/photos.js';
 import { setFormBusy, showFeedback } from '../shared/workspace.js';
 import { openDrawer } from '../shared/drawers.js';
 import { deliveryLabels, exceptionActorLabel, formatDate, statusLabels } from './view.js';
@@ -41,6 +42,16 @@ export function initOrderForms({ onSaved, onError, onStale }) {
   const exceptionContext = get('order-exception-context');
   const exceptionContextLabel = get('order-exception-context-label');
   const exceptionContextBody = get('order-exception-context-body');
+  const exceptionPhotoGroup = get('order-exception-photo-group');
+  const exceptionPhotoLabel = get('order-exception-photo-label');
+  const exceptionPhotoPicker = createPhotoPicker({
+    input: get('order-exception-photo'),
+    previewWrap: get('order-exception-photo-preview'),
+    previewImg: get('order-exception-photo-img'),
+    previewMeta: get('order-exception-photo-meta'),
+    clearButton: get('order-exception-photo-clear'),
+    onError: (message) => showFeedback(exceptionFeedback, message),
+  });
   let allowed = false;
   let role = null;
   let addresses = new Map();
@@ -362,10 +373,21 @@ export function initOrderForms({ onSaved, onError, onStale }) {
     exceptionText.minLength = minLength;
     exceptionCount.textContent = '0';
     exceptionSubmit.textContent = submitLabel;
+    const supportsPhoto = mode === 'damage' || mode === 'return-request';
+    exceptionPhotoGroup.hidden = !supportsPhoto;
+    if (supportsPhoto) {
+      exceptionPhotoLabel.innerHTML =
+        (mode === 'damage' ? '損壞照片' : '退件照片') + ' <span class="optional">選填</span>';
+    }
+    exceptionPhotoPicker.reset();
     showFeedback(exceptionFeedback, '');
     openDrawer(exception);
     exceptionText.focus();
   }
+
+  exception.addEventListener('close', () => {
+    if (!exceptionBusy) exceptionPhotoPicker.reset();
+  });
 
   exceptionForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -405,9 +427,20 @@ export function initOrderForms({ onSaved, onError, onStale }) {
       exceptionText.focus();
       return;
     }
+    const photoFile =
+      exceptionMode === 'damage' || exceptionMode === 'return-request'
+        ? exceptionPhotoPicker.getFile()
+        : null;
     exceptionBusy = true;
-    setFormBusy(exceptionForm, exceptionSubmit, true, exceptionSubmitLabel, '提交中…');
+    setFormBusy(
+      exceptionForm,
+      exceptionSubmit,
+      true,
+      exceptionSubmitLabel,
+      photoFile ? '提交並上傳照片中…' : '提交中…',
+    );
     setCloseBusy(exception, true);
+    exceptionPhotoPicker.setDisabled(true);
     showFeedback(exceptionFeedback, '');
     try {
       if (exceptionMode === 'damage') {
@@ -415,15 +448,43 @@ export function initOrderForms({ onSaved, onError, onStale }) {
           method: 'POST',
           body: { reason: message },
         });
+        let savedMessage = `已回報訂單 ${exceptionId} 的包裹損壞。`;
+        if (photoFile) {
+          try {
+            await uploadOrderPhotoFile(exceptionId, 'damage', photoFile);
+            savedMessage = `已回報訂單 ${exceptionId} 的包裹損壞並上傳舉證照片。`;
+          } catch (photoError) {
+            if (photoError.status === 401) {
+              onError(photoError, exceptionFeedback);
+              return;
+            }
+            savedMessage = `已回報訂單 ${exceptionId} 的包裹損壞，但照片上傳失敗：${photoError.message}`;
+          }
+        }
+        exceptionPhotoPicker.reset();
         exception.close();
-        await onSaved(`已回報訂單 ${exceptionId} 的包裹損壞。`);
+        await onSaved(savedMessage);
       } else if (exceptionMode === 'return-request') {
         await request(`/api/orders/${exceptionId}/return-request`, {
           method: 'POST',
           body: { reason: message },
         });
+        let savedMessage = `已為訂單 ${exceptionId} 提交退件申請。`;
+        if (photoFile) {
+          try {
+            await uploadOrderPhotoFile(exceptionId, 'return', photoFile);
+            savedMessage = `已為訂單 ${exceptionId} 提交退件申請並上傳舉證照片。`;
+          } catch (photoError) {
+            if (photoError.status === 401) {
+              onError(photoError, exceptionFeedback);
+              return;
+            }
+            savedMessage = `已為訂單 ${exceptionId} 提交退件申請，但照片上傳失敗：${photoError.message}`;
+          }
+        }
+        exceptionPhotoPicker.reset();
         exception.close();
-        await onSaved(`已為訂單 ${exceptionId} 提交退件申請。`);
+        await onSaved(savedMessage);
       } else if (exceptionMode === 'confirm_return') {
         await request(`/api/orders/${exceptionId}/resolve-exception`, {
           method: 'POST',
@@ -446,6 +507,7 @@ export function initOrderForms({ onSaved, onError, onStale }) {
       exceptionBusy = false;
       setFormBusy(exceptionForm, exceptionSubmit, false, exceptionSubmitLabel, '提交中…');
       setCloseBusy(exception, false);
+      exceptionPhotoPicker.setDisabled(false);
     }
   });
 

@@ -146,6 +146,7 @@ export function createApp({
   now = Date.now,
   logger = console,
   mailer = null,
+  photoStorage = null,
   deliveryPlanner,
   locationGeocoder,
   trustProxy = false,
@@ -170,10 +171,17 @@ export function createApp({
         "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'",
     });
 
+    if (request.path === '/orders') {
+      response.set(
+        'Content-Security-Policy',
+        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'",
+      );
+    }
+
     if (request.path === '/routes') {
       response.set(
         'Content-Security-Policy',
-        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: https://services.arcgisonline.com; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob: https://services.arcgisonline.com; frame-ancestors 'none'; form-action 'self'",
       );
     }
 
@@ -192,7 +200,7 @@ export function createApp({
     response.json({ ok: true });
   });
 
-  // Only accept same-origin JSON writes; never enable cross-origin access here.
+  // Only accept same-origin writes; never enable cross-origin access here.
   app.use('/api', (request, response, next) => {
     if (request.method !== 'POST') {
       return next();
@@ -203,6 +211,13 @@ export function createApp({
 
     if (request.get('sec-fetch-site') === 'cross-site' || (origin && origin !== expectedOrigin)) {
       return response.status(403).json({ error: '請從本站頁面提交。' });
+    }
+
+    if (/^\/orders\/[^/]+\/photos$/.test(request.path)) {
+      if (!request.is(['image/jpeg', 'image/png', 'image/webp'])) {
+        return response.status(415).json({ error: '請上傳 JPEG、PNG 或 WebP 格式的圖片。' });
+      }
+      return next();
     }
 
     if (!request.is('application/json')) {
@@ -291,7 +306,16 @@ export function createApp({
     response.json({ user: publicUser(request.user) });
   });
 
-  app.use('/api/orders', createOrderRouter({ database, requireUser }));
+  app.use(
+    '/api/orders',
+    createOrderRouter({
+      database,
+      requireUser,
+      photoStorage,
+      now,
+      maxEntries: rateLimitMaxEntries,
+    }),
+  );
   app.use(
     '/api/delivery',
     createDeliveryRouter({
