@@ -704,5 +704,59 @@ test(
         assert.equal(downloadByOther.status, 404);
       },
     );
+
+    await t.test(
+      'order tracking auto milestones, driver-only location updates and customer privacy against PostgreSQL',
+      async () => {
+        const trackedOrder = (await call('/api/orders', a, payload)).data.order;
+        assert.equal(
+          (await call(`/api/orders/${trackedOrder.id}/assign`, a, { driverId: otherDriver.id }))
+            .status,
+          200,
+        );
+        assert.equal((await call(`/api/orders/${trackedOrder.id}/start`, d2, {})).status, 200);
+
+        // Only assigned driver on status 3 can post track updates.
+        assert.equal(
+          (await call(`/api/orders/${trackedOrder.id}/tracks`, a, { locationName: 'Admin Try' }))
+            .status,
+          403,
+        );
+        assert.equal(
+          (await call(`/api/orders/${trackedOrder.id}/tracks`, c, { locationName: 'Customer Try' }))
+            .status,
+          403,
+        );
+        assert.equal(
+          (await call(`/api/orders/${trackedOrder.id}/tracks`, d, { locationName: 'Other Driver' }))
+            .status,
+          404,
+        );
+
+        const update = await call(`/api/orders/${trackedOrder.id}/tracks`, d2, {
+          locationName: '灣仔軒尼詩道',
+          note: '預計 10 分鐘內送達',
+          lat: 22.2776,
+          lng: 114.1726,
+        });
+        assert.equal(update.status, 201);
+        assert.equal(update.data.track.type, 2);
+
+        assert.equal((await call(`/api/orders/${trackedOrder.id}/deliver`, d2, {})).status, 200);
+
+        const adminDetail = (await call(`/api/orders/${trackedOrder.id}`, a)).data;
+        assert.equal(adminDetail.tracks.length, 5);
+        assert.equal(adminDetail.tracks[0].locationName, 'Flat 1, Test Road');
+        assert.equal(adminDetail.tracks[1].locationName, '灣仔軒尼詩道');
+        assert.equal(adminDetail.tracks[1].recordedBy, otherDriver.id);
+
+        const customerDetail = (await call(`/api/orders/${trackedOrder.id}`, c)).data;
+        assert.equal(customerDetail.tracks.length, 5);
+        for (const track of customerDetail.tracks) {
+          assert.equal(Object.hasOwn(track, 'recordedBy'), false);
+        }
+        assert.equal(customerDetail.tracks[1].recordedByRole, '送貨員');
+      },
+    );
   },
 );

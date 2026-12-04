@@ -1,6 +1,7 @@
 import { request } from '../shared/api.js';
 import { openDrawer } from '../shared/drawers.js';
 import { PHOTO_KIND_LABELS, formatPhotoSize } from '../shared/photos.js';
+import { createTrackMapPopup } from './tracking-map.js';
 
 export const statusLabels = {
   1: '已建立',
@@ -144,6 +145,7 @@ function renderDriverCards(orders) {
     if (order.status === 3) {
       action(actions, order, 'deliver', '確認送達', true);
       actions.lastElementChild.classList.add('driver-order-primary');
+      action(actions, order, 'track', '更新位置');
     }
     if ([2, 3].includes(order.status)) {
       action(actions, order, 'damage', '回報損壞');
@@ -247,9 +249,113 @@ const eventActionLabels = {
 let detailRevision = 0;
 let detailRole = null;
 let detailActionHandler = null;
+let detailOrder = null;
 let detailPhotos = [];
+let detailTracks = [];
 let lightboxIndex = 0;
 const detailsDialog = document.getElementById('order-details-dialog');
+const trackMapPopup = createTrackMapPopup({ formatDate });
+const trackOpenMapButton = document.getElementById('order-track-open-map');
+const trackTypeLabels = { 1: '系統節點', 2: '外送更新' };
+
+function trackRecorderLabel(track) {
+  const roleLabel = track.recordedByRole || '';
+  const name = track.recordedByName?.trim();
+  if (track.recordedBy) {
+    if (roleLabel && name) return `${roleLabel} ${name} (${track.recordedBy})`;
+    if (roleLabel) return `${roleLabel} (${track.recordedBy})`;
+    return track.recordedBy;
+  }
+  if (roleLabel && name) return `${roleLabel} ${name}`;
+  return roleLabel || name || '';
+}
+
+function renderOrderTracks(order, tracks) {
+  detailOrder = order;
+  detailTracks = Array.isArray(tracks) ? tracks : [];
+  const latestBox = document.getElementById('order-track-latest');
+  const list = document.getElementById('order-detail-tracks');
+  if (!detailTracks.length) {
+    latestBox.hidden = true;
+    trackOpenMapButton.hidden = true;
+    list.replaceChildren(historyMessage('尚無物流追蹤紀錄。'));
+    return;
+  }
+
+  const latest = detailTracks[0];
+  const hasAnyCoords = detailTracks.some(
+    (track) => Number.isFinite(track.lat) && Number.isFinite(track.lng),
+  );
+  latestBox.hidden = false;
+  document.getElementById('order-track-latest-location').textContent = latest.locationName;
+  const latestActor = trackRecorderLabel(latest);
+  document.getElementById('order-track-latest-meta').textContent = [
+    formatDate(latest.createdAt),
+    latestActor,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  document.getElementById('order-track-latest-note').textContent = latest.note || '';
+  trackOpenMapButton.hidden = !hasAnyCoords;
+
+  const items = detailTracks.map((track) => {
+    const item = document.createElement('li');
+    item.className = 'order-history-item';
+
+    const heading = document.createElement('div');
+    heading.className = 'order-history-heading';
+    const titleWrap = document.createElement('div');
+    const badge = document.createElement('span');
+    badge.className =
+      'status-label order-track-badge' + (track.type === 2 ? ' driver-available' : '');
+    badge.textContent = trackTypeLabels[track.type] || '物流節點';
+    const title = document.createElement('strong');
+    title.textContent = track.locationName;
+    titleWrap.append(badge, title);
+
+    const right = document.createElement('div');
+    right.className = 'order-track-row-right';
+    const time = document.createElement('time');
+    if (track.createdAt) time.dateTime = track.createdAt;
+    time.textContent = formatDate(track.createdAt);
+    right.append(time);
+    if (Number.isFinite(track.lat) && Number.isFinite(track.lng)) {
+      const pinButton = document.createElement('button');
+      pinButton.type = 'button';
+      pinButton.className = 'order-track-pin-button';
+      pinButton.textContent = '地圖';
+      pinButton.setAttribute('aria-label', `在地圖上查看 ${track.locationName}`);
+      pinButton.addEventListener('click', () =>
+        trackMapPopup.open(detailOrder, detailTracks, track.id),
+      );
+      right.append(pinButton);
+    }
+
+    heading.append(titleWrap, right);
+    item.append(heading);
+    if (track.note) {
+      const note = document.createElement('p');
+      note.className = 'order-history-reason';
+      note.textContent = track.note;
+      item.append(note);
+    }
+    const actor = trackRecorderLabel(track);
+    if (actor) {
+      const meta = document.createElement('p');
+      meta.className = 'order-history-meta';
+      meta.textContent = `記錄：${actor}`;
+      item.append(meta);
+    }
+    return item;
+  });
+  list.replaceChildren(...items);
+}
+
+trackOpenMapButton.addEventListener('click', () => {
+  if (detailOrder && detailTracks.length) {
+    trackMapPopup.open(detailOrder, detailTracks);
+  }
+});
 const lightboxDialog = document.getElementById('order-photo-lightbox');
 const lightboxImage = document.getElementById('order-lightbox-image');
 const lightboxKind = document.getElementById('order-lightbox-kind');
@@ -383,6 +489,7 @@ function renderOrderPhotos(photos) {
 detailsDialog.addEventListener('close', () => {
   detailRevision++;
   if (lightboxDialog.open) lightboxDialog.close();
+  trackMapPopup.close();
 });
 
 function renderDetailActions(order) {
@@ -467,24 +574,30 @@ function renderOrderHistory(events) {
   list.replaceChildren(...items);
 }
 
-async function loadOrderHistory(orderId, revision, onError) {
+async function loadOrderHistory(order, revision, onError) {
   const list = document.getElementById('order-detail-history');
+  const tracksList = document.getElementById('order-detail-tracks');
   const panel = document.getElementById('order-details-panel-3');
   panel.setAttribute('aria-busy', 'true');
   list.replaceChildren(historyMessage('正在載入異常處理歷程…'));
+  tracksList.replaceChildren(historyMessage('正在載入物流追蹤紀錄…'));
+  document.getElementById('order-track-latest').hidden = true;
   try {
-    const data = await request('/api/orders/' + encodeURIComponent(orderId));
+    const data = await request('/api/orders/' + encodeURIComponent(order.id));
     if (revision !== detailRevision || !detailsDialog.open) return;
     if (data.order) renderOrderDetailsContent(data.order);
     renderOrderHistory(data.events || []);
     renderOrderPhotos(data.photos || []);
+    renderOrderTracks(data.order || order, data.tracks || []);
   } catch (error) {
     if (revision !== detailRevision || !detailsDialog.open) return;
     if (error.status === 401) {
       onError?.(error);
       return;
     }
-    list.replaceChildren(historyMessage(error.message || '無法載入異常處理歷程。'));
+    const msg = error.message || '無法載入訂單詳情。';
+    list.replaceChildren(historyMessage(msg));
+    tracksList.replaceChildren(historyMessage(msg));
   } finally {
     if (revision === detailRevision && detailsDialog.open) panel.removeAttribute('aria-busy');
   }
@@ -576,5 +689,5 @@ export function showOrderDetails(order, { onError, role, onAction } = {}) {
   renderOrderPhotos([]);
   openDrawer(detailsDialog);
   document.getElementById('order-detail-fields').scrollTop = 0;
-  loadOrderHistory(order.id, revision, onError);
+  loadOrderHistory(order, revision, onError);
 }

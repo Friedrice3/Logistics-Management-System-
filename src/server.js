@@ -85,6 +85,15 @@ try {
     throw new Error('Run npm run db:order-photos:up before starting this version.');
   }
 
+  const tracking = await pool.query(`
+    SELECT
+      to_regclass('lms2.track') IS NOT NULL AS track_table,
+      to_regclass('lms2.track_oid_tdate_idx') IS NOT NULL AS track_index
+  `);
+  if (Object.values(tracking.rows[0]).some((present) => !present)) {
+    throw new Error('Run npm run db:order-tracking:up before starting this version.');
+  }
+
   const app = createApp({
     database: pool,
     secureCookies: process.env.COOKIE_SECURE === 'true',

@@ -282,6 +282,23 @@ CREATE TABLE lms2.order_photos (
 CREATE INDEX order_photos_oid_created_idx
   ON lms2.order_photos (oid, created_at DESC, photo_id DESC);
 
+-- Parcel location tracking checkpoints (1 = system lifecycle milestone, 2 = driver location update).
+CREATE TABLE lms2.track (
+  uuid uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  oid bigint NOT NULL REFERENCES lms2.orders(oid) ON DELETE CASCADE,
+  auuid uuid REFERENCES lms2.addresses(uuid) ON DELETE SET NULL,
+  type smallint NOT NULL DEFAULT 1 CHECK (type IN (1, 2)),
+  location_name varchar(150) NOT NULL CHECK (length(btrim(location_name)) > 0),
+  note varchar(200),
+  lat numeric(9, 6) CHECK (lat IS NULL OR (lat >= -90 AND lat <= 90)),
+  lng numeric(9, 6) CHECK (lng IS NULL OR (lng >= -180 AND lng <= 180)),
+  recorded_by varchar(19) REFERENCES lms2.passwords(uid) ON DELETE SET NULL,
+  tdate timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT track_coords_pair_check CHECK ((lat IS NULL) = (lng IS NULL))
+);
+CREATE INDEX track_oid_tdate_idx
+  ON lms2.track (oid, tdate DESC, uuid DESC);
+
 -- Browser clients use the Node.js backend, not direct Data API table access.
 REVOKE ALL ON ALL TABLES IN SCHEMA lms2 FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA lms2 FROM PUBLIC, anon, authenticated;
