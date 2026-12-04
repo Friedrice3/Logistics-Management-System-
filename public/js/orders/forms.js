@@ -610,15 +610,23 @@ export function initOrderForms({ onSaved, onError, onStale }) {
     showReturn(order) {
       if (role !== 1) return;
       const within = withinReturnWindow(order);
+      const used = Number(order.returnRequestCount || 0);
+      const maximum = Number(order.maxReturnRequests || 3);
+      const attemptHint = used > 0 ? `目前為第 ${used + 1} / ${maximum} 次退件申請。` : '';
       openException({
         order,
         mode: 'return-request',
         heading: '申請退件',
         legend: '退件原因',
         label: within ? '退件原因（選填）' : '退件原因（必填，至少 10 字）',
-        hint: within
-          ? '此訂單送達未超過 7 天，可無理由申請退件。'
-          : '此訂單送達已超過 7 天，請填寫至少 10 字的詳細原因。',
+        hint: [
+          within
+            ? '此訂單送達未超過 7 天，可無理由申請退件。'
+            : '此訂單送達已超過 7 天，請填寫至少 10 字的詳細原因。',
+          attemptHint,
+        ]
+          .filter(Boolean)
+          .join(' '),
         required: !within,
         minLength: within ? 0 : 10,
         submitLabel: '送出申請',

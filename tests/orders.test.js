@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_RETURN_REQUESTS_PER_ORDER,
   cmToMm,
   codePointLength,
   mmToCm,
@@ -91,6 +92,17 @@ function createExceptionDatabase(orders, staff = []) {
           ]
         : [];
       return { rowCount: rows.length, rows };
+    }
+    if (
+      statement.startsWith(
+        'SELECT count(*)::integer AS count FROM lms2.order_events WHERE oid = $1',
+      )
+    ) {
+      const oid = String(parameters[0]);
+      const count = events.filter(
+        (event) => event.oid === oid && event.action === 'return_requested',
+      ).length;
+      return { rowCount: 1, rows: [{ count }] };
     }
     if (statement.startsWith('UPDATE lms2.orders SET status = 5')) {
       const [reason, by, oid, fromStatus] = parameters;
@@ -618,6 +630,54 @@ test('rejected requests can be applied again without losing earlier audit events
   assert.equal(database.events[1].reason, '尺寸不合');
 });
 
+test('return requests stop at the third application and the fourth attempt changes nothing', async () => {
+  const database = createExceptionDatabase([
+    { oid: '60', cuid: 'C1', duid: 'S1', status: 4, withinSevenDays: true },
+  ]);
+  for (let attempt = 1; attempt <= MAX_RETURN_REQUESTS_PER_ORDER; attempt++) {
+    assert.equal(
+      (
+        await requestOrderReturn(database, { uid: 'C1', role: 1 }, '60', {
+          reason: `第 ${attempt} 次申請`,
+        })
+      ).status,
+      6,
+    );
+    assert.equal(
+      (
+        await resolveOrderException(database, { uid: 'A1', role: 3 }, '60', {
+          action: 'reject_return',
+          note: `第 ${attempt} 次資料不足`,
+        })
+      ).status,
+      4,
+    );
+  }
+  assert.equal(database.store.get('60').status, 4);
+  assert.equal(database.events.length, MAX_RETURN_REQUESTS_PER_ORDER * 2);
+  const beforeAttempt = {
+    status: database.store.get('60').status,
+    events: database.events.length,
+    transactions: database.transactions.length,
+  };
+
+  await assert.rejects(
+    requestOrderReturn(database, { uid: 'C1', role: 1 }, '60', {
+      reason: '第四次申請',
+    }),
+    (error) =>
+      error.status === 409 &&
+      error.message === '此訂單的退件申請次數已達上限（最多 3 次），無法再次申請。',
+  );
+  assert.equal(database.store.get('60').status, beforeAttempt.status);
+  assert.equal(database.events.length, beforeAttempt.events);
+  assert.deepEqual(database.transactions.slice(beforeAttempt.transactions), ['BEGIN', 'ROLLBACK']);
+  assert.equal(
+    database.events.filter((event) => event.action === 'return_requested').length,
+    MAX_RETURN_REQUESTS_PER_ORDER,
+  );
+});
+
 test('failed exception transitions roll back without appending history', async () => {
   const database = createExceptionDatabase([
     { oid: '40', cuid: 'C1', duid: 'S1', status: 5, exception_reason: '外箱破損' },
@@ -667,6 +727,7 @@ test('listOrders exposes exception actor names according to role privacy', async
       oid: 1,
       status: 4,
       within_return_window: true,
+      return_request_count: 3,
       exception_by: 'S1',
       exception_staff_family_name: 'Lee',
       exception_staff_given_name: 'Driver',
@@ -676,6 +737,7 @@ test('listOrders exposes exception actor names according to role privacy', async
       oid: 2,
       status: 4,
       within_return_window: false,
+      return_request_count: 1,
       exception_by: 'C1',
       exception_customer_name: 'customer_one',
       exception_customer_family_name: 'Chan',
@@ -686,6 +748,7 @@ test('listOrders exposes exception actor names according to role privacy', async
       oid: 3,
       status: 7,
       within_return_window: null,
+      return_request_count: 0,
       exception_by: 'A1',
       exception_admin_name: 'admin_test',
     },
@@ -696,7 +759,8 @@ test('listOrders exposes exception actor names according to role privacy', async
       if (sql.includes('FILTER')) {
         return { rows: [{ damaged: 2, return_requested: 1 }] };
       }
-      if (sql.includes('count(*)')) return { rows: [{ total: mockRows.length }] };
+      if (sql.includes('AS total FROM lms2.orders o'))
+        return { rows: [{ total: mockRows.length }] };
       listSql = sql;
       return { rows: mockRows };
     },
@@ -723,6 +787,18 @@ test('listOrders exposes exception actor names according to role privacy', async
     adminView.orders.map((order) => order.withinReturnWindow),
     [true, false, null],
   );
+  assert.deepEqual(
+    adminView.orders.map((order) => order.returnRequestCount),
+    [3, 1, 0],
+  );
+  assert.deepEqual(
+    adminView.orders.map((order) => order.maxReturnRequests),
+    [MAX_RETURN_REQUESTS_PER_ORDER, MAX_RETURN_REQUESTS_PER_ORDER, MAX_RETURN_REQUESTS_PER_ORDER],
+  );
+  assert.match(
+    listSql,
+    /SELECT count\(\*\)::integer FROM lms2\.order_events re\s+WHERE re\.oid = o\.oid AND re\.action = 'return_requested'/,
+  );
   assert.deepEqual(adminView.exceptionCounts, { damaged: 2, returnRequested: 1 });
 
   const customerView = await listOrders(database, { uid: 'C1', role: 1 });
@@ -743,6 +819,17 @@ test('listOrders exposes exception actor names according to role privacy', async
     customerView.orders.map((order) => order.withinReturnWindow),
     [true, false, null],
   );
+  assert.deepEqual(
+    customerView.orders.map((order) => order.returnRequestCount),
+    [3, 1, 0],
+  );
+
+  const driverView = await listOrders(database, { uid: 'S1', role: 2 });
+  assert.doesNotMatch(listSql, /return_request_count/);
+  for (const order of driverView.orders) {
+    assert.equal(Object.hasOwn(order, 'returnRequestCount'), false);
+    assert.equal(Object.hasOwn(order, 'maxReturnRequests'), false);
+  }
 });
 
 test('getOrderDetails returns history but never leaks internal actor UIDs to Customers', async () => {
@@ -764,6 +851,7 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
     up_date: '2026-12-02T00:00:00.000Z',
     delivered_at: null,
     within_return_window: null,
+    return_request_count: 2,
     exception_reason: '外箱破損',
     exception_note: null,
     exception_by: 'S1',
@@ -843,7 +931,7 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   ];
   const database = {
     async query(sql, parameters) {
-      if (sql.includes('FROM lms2.order_events')) {
+      if (sql.includes('FROM lms2.order_events e')) {
         lastEventSql = sql;
         return { rowCount: eventRows.length, rows: eventRows };
       }
@@ -876,6 +964,8 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   assert.equal(admin.order.exceptionBy, 'S1');
   assert.equal(admin.order.exceptionByRole, '送貨員');
   assert.equal(admin.order.exceptionByName, 'Lee Driver');
+  assert.equal(admin.order.returnRequestCount, 2);
+  assert.equal(admin.order.maxReturnRequests, MAX_RETURN_REQUESTS_PER_ORDER);
   assert.deepEqual(
     admin.events.map((event) => [event.action, event.actorUid, event.actorRole, event.actorName]),
     [
@@ -900,6 +990,8 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   assert.equal(Object.hasOwn(customer.order, 'exceptionBy'), false);
   assert.equal(customer.order.exceptionByRole, '送貨員');
   assert.equal(customer.order.exceptionByName, 'Lee');
+  assert.equal(customer.order.returnRequestCount, 2);
+  assert.equal(customer.order.maxReturnRequests, MAX_RETURN_REQUESTS_PER_ORDER);
   assert.deepEqual(
     customer.events.map((event) => [event.action, event.actorRole, event.actorName]),
     [

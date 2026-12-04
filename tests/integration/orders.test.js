@@ -594,6 +594,67 @@ test(
         assert.equal(resolvedForCustomer.exceptionByName, null);
         assert.equal(resolvedForCustomer.exceptionByRole, '管理員');
         assert.equal(JSON.stringify(resolvedForCustomer).includes('admin_test'), false);
+
+        const limitedId = (await call('/api/orders', a, { ...payload, addressId })).data.order.id;
+        assert.equal(
+          (await call(`/api/orders/${limitedId}/assign`, a, { driverId: otherDriver.id })).status,
+          200,
+        );
+        assert.equal((await call(`/api/orders/${limitedId}/start`, d2, {})).status, 200);
+        assert.equal((await call(`/api/orders/${limitedId}/deliver`, d2, {})).status, 200);
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          assert.equal(
+            (await call(`/api/orders/${limitedId}/return-request`, c, {})).data.order.status,
+            6,
+          );
+          assert.equal(
+            (
+              await call(`/api/orders/${limitedId}/resolve-exception`, a, {
+                action: 'reject_return',
+                note: `第 ${attempt} 次資料不足`,
+              })
+            ).data.order.status,
+            4,
+          );
+        }
+        const beforeLimitedAttempt = (
+          await database.query(
+            'SELECT status, exception_reason, exception_by, up_date FROM lms2.orders WHERE oid = $1',
+            [limitedId],
+          )
+        ).rows[0];
+        const limitedAttempt = await call(`/api/orders/${limitedId}/return-request`, c, {});
+        assert.equal(limitedAttempt.status, 409);
+        assert.equal(
+          limitedAttempt.data.error,
+          '此訂單的退件申請次數已達上限（最多 3 次），無法再次申請。',
+        );
+        const afterLimitedAttempt = (
+          await database.query(
+            'SELECT status, exception_reason, exception_by, up_date FROM lms2.orders WHERE oid = $1',
+            [limitedId],
+          )
+        ).rows[0];
+        assert.deepEqual(afterLimitedAttempt, beforeLimitedAttempt);
+        assert.equal(afterLimitedAttempt.status, 4);
+        const limitedRequested = (
+          await database.query(
+            "SELECT count(*)::integer AS count FROM lms2.order_events WHERE oid = $1 AND action = 'return_requested'",
+            [limitedId],
+          )
+        ).rows[0];
+        assert.equal(limitedRequested.count, 3);
+        const limitedForCustomer = (await call('/api/orders?field=orderId&q=' + limitedId, c)).data
+          .orders[0];
+        assert.equal(limitedForCustomer.returnRequestCount, 3);
+        assert.equal(limitedForCustomer.maxReturnRequests, 3);
+        const limitedDetailForAdmin = (await call(`/api/orders/${limitedId}`, a)).data.order;
+        assert.equal(limitedDetailForAdmin.returnRequestCount, 3);
+        assert.equal(limitedDetailForAdmin.maxReturnRequests, 3);
+        const limitedForDriver = (await call('/api/orders?field=orderId&q=' + limitedId, d2)).data
+          .orders[0];
+        assert.equal(Object.hasOwn(limitedForDriver, 'returnRequestCount'), false);
+        assert.equal(Object.hasOwn(limitedForDriver, 'maxReturnRequests'), false);
       },
     );
 

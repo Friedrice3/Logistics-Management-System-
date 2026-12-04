@@ -52,6 +52,14 @@ export function createOrderRouter({
     now,
     maxEntries,
   });
+  const returnRequestLimiter = createFixedWindowLimiter({
+    maximum: 15,
+    windowMs: 15 * 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '提交退件申請過於頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
   const rawPhotoBody = express.raw({
     type: ['image/jpeg', 'image/png', 'image/webp'],
     limit: MAX_PHOTO_BYTES,
@@ -145,7 +153,7 @@ export function createOrderRouter({
   router.post('/:id/damage', damageReporter, async (req, res) =>
     res.json({ order: await reportOrderDamage(database, req.user, req.params.id, req.body) }),
   );
-  router.post('/:id/return-request', customer, async (req, res) =>
+  router.post('/:id/return-request', customer, returnRequestLimiter, async (req, res) =>
     res.json({ order: await requestOrderReturn(database, req.user, req.params.id, req.body) }),
   );
   router.post('/:id/resolve-exception', admin, async (req, res) =>

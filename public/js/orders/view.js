@@ -89,7 +89,9 @@ function action(target, order, name, label, primary = false) {
 
 export function detailActionsFor(order, role) {
   const actions = [];
-  if (role === 1 && order.status === 4) {
+  const returnLimitReached =
+    Number(order.returnRequestCount || 0) >= Number(order.maxReturnRequests || 3);
+  if (role === 1 && order.status === 4 && !returnLimitReached) {
     actions.push({ name: 'return-request', label: '申請退件', primary: true });
   }
   if (role === 3) {
@@ -183,6 +185,8 @@ export function renderOrders(orders, role) {
   );
   const fragment = document.createDocumentFragment();
   for (const order of orders) {
+    const returnLimitReached =
+      Number(order.returnRequestCount || 0) >= Number(order.maxReturnRequests || 3);
     const row = document.createElement('tr');
     row.dataset.orderId = order.id;
     row.classList.add('is-clickable');
@@ -200,11 +204,19 @@ export function renderOrders(orders, role) {
     badge.textContent = statusLabels[order.status];
     const statusCell = cell(row, '');
     statusCell.append(badge);
-    if (role === 1 && order.status === 4 && order.withinReturnWindow === true) {
+    if (role === 1 && order.status === 4) {
       const hint = document.createElement('span');
-      hint.className = 'order-return-hint';
-      hint.textContent = '7 天內可無理由退件';
-      statusCell.append(hint);
+      hint.className = returnLimitReached
+        ? 'order-return-hint order-return-limit'
+        : 'order-return-hint';
+      const used = Number(order.returnRequestCount || 0);
+      const maximum = Number(order.maxReturnRequests || 3);
+      hint.textContent = returnLimitReached
+        ? `已達退件申請上限（${used} / ${maximum}）`
+        : order.withinReturnWindow === true
+          ? '7 天內可無理由退件'
+          : '';
+      if (hint.textContent) statusCell.append(hint);
     }
     cell(row, driverLabel(order));
     const actions = document.createElement('div');
@@ -215,7 +227,7 @@ export function renderOrders(orders, role) {
     if (role === 3 && order.status === 6) action(actions, order, 'reject-return', '拒絕退件');
     if (role === 3 && [1, 2, 3].includes(order.status))
       action(actions, order, 'damage', '標記損壞退貨');
-    if (role === 1 && order.status === 4)
+    if (role === 1 && order.status === 4 && !returnLimitReached)
       action(actions, order, 'return-request', '申請退件', true);
     const detailsButton = document.createElement('button');
     detailsButton.type = 'button';
@@ -648,21 +660,27 @@ function renderOrderDetailsContent(order) {
     );
   }
   const exception = order.status >= 5;
-  const rejectedReturn = order.status === 4 && Boolean(order.exceptionNote);
+  const returnLimitReached =
+    Number(order.returnRequestCount || 0) >= Number(order.maxReturnRequests || 3);
+  const limitedReturn = detailRole === 1 && order.status === 4 && returnLimitReached;
+  const rejectedReturn = order.status === 4 && Boolean(order.exceptionNote) && !limitedReturn;
   const progress = document.getElementById('order-detail-progress');
   progress.hidden = exception;
   const banner = document.getElementById('order-detail-exception');
-  banner.hidden = !exception && !rejectedReturn;
-  banner.className = rejectedReturn
-    ? 'order-exception-banner order-exception-rejected'
-    : exception
-      ? `order-exception-banner order-exception-${order.status}`
-      : 'order-exception-banner';
-  banner.textContent = rejectedReturn
-    ? '上次退件申請未獲通過，請查看管理員處理備註。'
-    : exception
-      ? `${statusLabels[order.status]}：${exceptionDescriptions[order.status]}`
-      : '';
+  banner.hidden = !exception && !rejectedReturn && !limitedReturn;
+  banner.className =
+    limitedReturn || rejectedReturn
+      ? 'order-exception-banner order-exception-rejected'
+      : exception
+        ? `order-exception-banner order-exception-${order.status}`
+        : 'order-exception-banner';
+  banner.textContent = limitedReturn
+    ? `此訂單退件申請已達上限（最多 ${Number(order.maxReturnRequests || 3)} 次），無法再次申請。`
+    : rejectedReturn
+      ? '上次退件申請未獲通過，請查看管理員處理備註。'
+      : exception
+        ? `${statusLabels[order.status]}：${exceptionDescriptions[order.status]}`
+        : '';
   for (const step of progress.querySelectorAll('li')) {
     const status = Number(step.dataset.orderStatus);
     step.classList.toggle('is-complete', !exception && status < order.status);
