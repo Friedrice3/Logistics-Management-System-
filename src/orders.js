@@ -1,5 +1,6 @@
 import {
   DRIVER_ORDER_LIMIT,
+  MAX_RETURN_REQUESTS_PER_ORDER,
   ORDER_STATUSES,
   accountId,
   codePointLength,
@@ -84,6 +85,8 @@ function publicOrder(row, role) {
     deliveredAt: row.delivered_at || null,
     withinReturnWindow:
       typeof row.within_return_window === 'boolean' ? row.within_return_window : null,
+    returnRequestCount: Number(row.return_request_count || 0),
+    maxReturnRequests: MAX_RETURN_REQUESTS_PER_ORDER,
     exceptionReason: row.exception_reason || '',
     exceptionNote: row.exception_note || '',
     ...(role === 3 ? { exceptionBy: row.exception_by || null } : {}),
@@ -142,7 +145,9 @@ export async function listOrders(database, user, query = {}) {
        ec.fname AS exception_customer_family_name,
        ec.lname AS exception_customer_given_name,
        es.fname AS exception_staff_family_name${user.role === 3 ? ', es.lname AS exception_staff_given_name, ea.aname AS exception_admin_name' : ''},
-       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height`;
+       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height,
+       (SELECT count(*)::integer FROM lms2.order_events re
+        WHERE re.oid = o.oid AND re.action = 'return_requested') AS return_request_count`;
   const limit = bind(search.pageSize);
   const offset = bind((page - 1) * search.pageSize);
   const detailJoins =
@@ -257,7 +262,9 @@ export async function getOrderDetails(database, user, id) {
        ec.fname AS exception_customer_family_name,
        ec.lname AS exception_customer_given_name,
        es.fname AS exception_staff_family_name${user.role === 3 ? ', es.lname AS exception_staff_given_name, ea.aname AS exception_admin_name' : ''},
-       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height
+       p.name AS package_name, p.type AS package_type, p.weight, p.length, p.width, p.height,
+       (SELECT count(*)::integer FROM lms2.order_events re
+        WHERE re.oid = o.oid AND re.action = 'return_requested') AS return_request_count
      FROM lms2.orders o
      JOIN lms2.addresses a ON a.uuid = o.auuid
      JOIN lms2.customers c ON c.uid = o.cuid
@@ -579,6 +586,18 @@ export async function requestOrderReturn(database, user, id, body) {
     const order = target.rows[0];
     if (Number(order.status) !== 4) {
       throw orderError('只有已送達的訂單可以申請退件。', 409);
+    }
+    const returnRequests = await client.query(
+      `SELECT count(*)::integer AS count
+       FROM lms2.order_events
+       WHERE oid = $1 AND action = 'return_requested'`,
+      [oid],
+    );
+    if (returnRequests.rows[0].count >= MAX_RETURN_REQUESTS_PER_ORDER) {
+      throw orderError(
+        `此訂單的退件申請次數已達上限（最多 ${MAX_RETURN_REQUESTS_PER_ORDER} 次），無法再次申請。`,
+        409,
+      );
     }
     const within = order.within_seven_days === true;
     const reason = within

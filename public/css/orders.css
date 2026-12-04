@@ -297,6 +297,11 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.order-return-hint.order-return-limit {
+  color: var(--error);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .orders-table .order-actions {
   gap: 8px;
 }

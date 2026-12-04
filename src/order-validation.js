@@ -1,4 +1,5 @@
 export const DRIVER_ORDER_LIMIT = 10;
+export const MAX_RETURN_REQUESTS_PER_ORDER = 3;
 export const ORDER_STATUSES = {
   1: 'CREATE',
   2: 'ASSIGNED',
