@@ -256,6 +256,22 @@ test('createPhotoStorage validates configuration and calls Supabase Storage REST
     }),
   );
 
+  // New opaque secret key omits Authorization: Bearer to avoid compact-JWS errors.
+  const secretCalls = [];
+  const secretStorage = createPhotoStorage(
+    {
+      SUPABASE_URL: 'http://127.0.0.1:54321',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_' + 'secret_' + 'unit_placeholder',
+    },
+    async (url, init) => {
+      secretCalls.push({ url, headers: init.headers });
+      return new Response('', { status: 200 });
+    },
+  );
+  await secretStorage.upload('orders/10/delivery/s.png', PNG_BYTES, 'image/png');
+  assert.equal(Object.hasOwn(secretCalls[0].headers, 'Authorization'), false);
+  assert.ok(secretCalls[0].headers.apikey.startsWith('sb_' + 'secret_'));
+
   const calls = [];
   const storage = createPhotoStorage(
     {

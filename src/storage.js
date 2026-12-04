@@ -79,10 +79,12 @@ export function createPhotoStorage(env = process.env, fetchImpl = fetch) {
   const baseUrl = resolveSupabaseBaseUrl(rawUrl);
   const objectUrl = (objectPath) =>
     `${baseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${encodeObjectPath(objectPath)}`;
-  const authHeaders = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
-  };
+  // New Supabase secret keys (sb_secret_*) are opaque and must be sent via apikey only;
+  // legacy JWT service_role keys use both apikey and Authorization: Bearer.
+  const isOpaqueSecretKey = serviceKey.startsWith('sb_secret_');
+  const authHeaders = isOpaqueSecretKey
+    ? { apikey: serviceKey }
+    : { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
 
   return {
     async upload(objectPath, buffer, mimeType) {
@@ -98,7 +100,7 @@ export function createPhotoStorage(env = process.env, fetchImpl = fetch) {
       });
       if (!response.ok) {
         const error = new Error(`Storage upload failed (${response.status})`);
-        error.code = 'STORAGE_UPLOAD_FAILED';
+        error.code = `STORAGE_UPLOAD_FAILED_${response.status}`;
         throw error;
       }
     },
@@ -112,7 +114,7 @@ export function createPhotoStorage(env = process.env, fetchImpl = fetch) {
       if (response.status === 404) return null;
       if (!response.ok) {
         const error = new Error(`Storage download failed (${response.status})`);
-        error.code = 'STORAGE_DOWNLOAD_FAILED';
+        error.code = `STORAGE_DOWNLOAD_FAILED_${response.status}`;
         throw error;
       }
       const buffer = Buffer.from(await response.arrayBuffer());
@@ -128,7 +130,7 @@ export function createPhotoStorage(env = process.env, fetchImpl = fetch) {
       });
       if (!response.ok && response.status !== 404) {
         const error = new Error(`Storage delete failed (${response.status})`);
-        error.code = 'STORAGE_DELETE_FAILED';
+        error.code = `STORAGE_DELETE_FAILED_${response.status}`;
         throw error;
       }
     },
