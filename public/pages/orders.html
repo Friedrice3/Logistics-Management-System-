@@ -76,118 +76,123 @@
           <p id="order-feedback" class="error orders-feedback" role="status" tabindex="-1"></p>
           <section id="orders" class="order-panel" aria-labelledby="orders-heading" hidden>
             <div class="panel-heading">
-              <h2 id="orders-heading">訂單管理</h2>
+              <div class="order-panel-title">
+                <h2 id="orders-heading">訂單列表</h2>
+                <span id="order-total-pill" class="order-total-pill" hidden></span>
+              </div>
               <div class="order-actions">
                 <a id="orders-plan-route" class="secondary order-route-link" href="/routes" hidden
                   >規劃配送路線</a
                 >
                 <button id="orders-refresh" class="secondary" type="button">重新整理</button
                 ><button id="order-open-create" class="primary" type="button" hidden>
-                  新增訂單
+                  ＋ 新增訂單
                 </button>
               </div>
             </div>
-            <div
-              id="order-status-tabs"
-              class="order-status-tabs"
-              role="group"
-              aria-label="訂單狀態快速篩選"
-            >
-              <button
-                class="order-status-tab is-active"
-                type="button"
-                data-status-filter=""
-                aria-pressed="true"
+            <div class="order-toolbar">
+              <div
+                id="order-status-tabs"
+                class="order-status-tabs"
+                role="group"
+                aria-label="訂單狀態快速篩選"
               >
-                全部
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="1"
-                aria-pressed="false"
-              >
-                已建立
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="2"
-                aria-pressed="false"
-              >
-                已指派
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="3"
-                aria-pressed="false"
-              >
-                配送中
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="5"
-                aria-pressed="false"
-              >
-                包裹損壞
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="6"
-                aria-pressed="false"
-              >
-                申請退件
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="4"
-                aria-pressed="false"
-              >
-                已送達
-              </button>
-              <button
-                class="order-status-tab"
-                type="button"
-                data-status-filter="7"
-                aria-pressed="false"
-              >
-                已退件
-              </button>
+                <button
+                  class="order-status-tab is-active"
+                  type="button"
+                  data-status-filter=""
+                  aria-pressed="true"
+                >
+                  全部
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="1"
+                  aria-pressed="false"
+                >
+                  已建立
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="2"
+                  aria-pressed="false"
+                >
+                  已指派
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="3"
+                  aria-pressed="false"
+                >
+                  配送中
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="5"
+                  aria-pressed="false"
+                >
+                  包裹損壞
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="6"
+                  aria-pressed="false"
+                >
+                  申請退件
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="4"
+                  aria-pressed="false"
+                >
+                  已送達
+                </button>
+                <button
+                  class="order-status-tab"
+                  type="button"
+                  data-status-filter="7"
+                  aria-pressed="false"
+                >
+                  已退件
+                </button>
+              </div>
+              <form id="order-search-form" class="order-search" role="search" aria-label="搜尋訂單">
+                <div class="field">
+                  <label for="order-search-field">搜尋條件</label
+                  ><select id="order-search-field" name="field">
+                    <option value="orderId">訂單號</option>
+                    <option value="status">狀態</option>
+                  </select>
+                </div>
+                <div class="field search-value">
+                  <label id="order-search-label" for="order-search-query">訂單號</label
+                  ><input
+                    id="order-search-query"
+                    name="q"
+                    maxlength="19"
+                    inputmode="numeric"
+                    placeholder="輸入完整訂單號"
+                  /><select id="order-search-status" aria-label="搜尋的訂單狀態" hidden disabled>
+                    <option value="">全部狀態</option>
+                    <option value="1">已建立</option>
+                    <option value="2">已指派</option>
+                    <option value="3">配送中</option>
+                    <option value="4">已送達</option>
+                    <option value="5">包裹損壞準備退貨</option>
+                    <option value="6">客戶申請退件</option>
+                    <option value="7">已退件</option>
+                  </select>
+                </div>
+                <button id="order-search-submit" class="primary" type="submit">搜尋</button
+                ><button id="order-search-clear" class="secondary" type="button">清除</button>
+              </form>
             </div>
-            <form id="order-search-form" class="order-search" role="search" aria-label="搜尋訂單">
-              <div class="field">
-                <label for="order-search-field">搜尋條件</label
-                ><select id="order-search-field" name="field">
-                  <option value="orderId">訂單號</option>
-                  <option value="status">狀態</option>
-                </select>
-              </div>
-              <div class="field search-value">
-                <label id="order-search-label" for="order-search-query">訂單號</label
-                ><input
-                  id="order-search-query"
-                  name="q"
-                  maxlength="19"
-                  inputmode="numeric"
-                  placeholder="輸入完整訂單號"
-                /><select id="order-search-status" aria-label="搜尋的訂單狀態" hidden disabled>
-                  <option value="">全部狀態</option>
-                  <option value="1">已建立</option>
-                  <option value="2">已指派</option>
-                  <option value="3">配送中</option>
-                  <option value="4">已送達</option>
-                  <option value="5">包裹損壞準備退貨</option>
-                  <option value="6">客戶申請退件</option>
-                  <option value="7">已退件</option>
-                </select>
-              </div>
-              <button id="order-search-submit" class="primary" type="submit">搜尋</button
-              ><button id="order-search-clear" class="secondary" type="button">清除</button>
-            </form>
             <p id="orders-loading" class="order-loading" role="status" hidden>正在載入訂單…</p>
             <div
               id="orders-table-wrap"
@@ -204,7 +209,25 @@
                 <tbody id="order-table-body"></tbody>
               </table>
             </div>
+            <div
+              id="driver-orders-grid"
+              class="driver-orders-grid"
+              aria-label="我的配送訂單"
+              hidden
+            ></div>
             <div id="orders-empty" class="empty-state" hidden>
+              <span class="empty-icon" aria-hidden="true">
+                <svg
+                  class="icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                >
+                  <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+                  <path d="M3 8v9l9 5 9-5V8M12 13v9M7.5 5.5l9 5" />
+                </svg>
+              </span>
               <h3 id="orders-empty-heading">沒有符合的訂單</h3>
               <p id="orders-empty-description" class="muted"></p>
               <button id="orders-empty-action" class="primary" type="button" hidden></button>
@@ -421,16 +444,21 @@
           <div class="dialog-body">
             <p id="order-assign-feedback" class="error" role="status" tabindex="-1"></p>
             <div class="drawer-columns">
-              <fieldset class="drawer-section">
+              <fieldset class="drawer-section full-width">
                 <legend>訂單摘要</legend>
-                <p id="order-assign-summary"></p>
+                <p id="order-assign-summary" class="order-assign-summary"></p>
               </fieldset>
-              <fieldset class="drawer-section">
-                <legend>配送安排</legend>
-                <label for="order-driver">可用送貨員</label
-                ><select id="order-driver" required>
-                  <option value="">正在載入…</option>
-                </select>
+              <fieldset class="drawer-section full-width">
+                <legend id="order-driver-label">配送安排</legend>
+                <p id="order-driver-status" class="order-driver-status" role="status">
+                  正在載入可用送貨員…
+                </p>
+                <div
+                  id="order-driver-list"
+                  class="driver-pick-list"
+                  role="radiogroup"
+                  aria-labelledby="order-driver-label"
+                ></div>
               </fieldset>
             </div>
           </div>

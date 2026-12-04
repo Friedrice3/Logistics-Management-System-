@@ -7,6 +7,11 @@ export function passwordLengthHint(value) {
     : `已輸入 ${length} / ${PASSWORD_MIN_LENGTH} 字元`;
 }
 
+export function passwordLengthPercent(value) {
+  const length = [...String(value ?? '')].length;
+  return Math.min(100, Math.round((length / PASSWORD_MIN_LENGTH) * 100));
+}
+
 export function passwordToggleLabel(visible, label = '密碼') {
   return `${visible ? '隱藏' : '顯示'}${label}`;
 }
@@ -21,12 +26,28 @@ export function initPasswordFields(root = document) {
     const hint = input.dataset.passwordHint
       ? input.ownerDocument.getElementById(input.dataset.passwordHint)
       : null;
+    let meterTrack = null;
+    let meterBar = null;
+    if (hint) {
+      meterTrack = input.ownerDocument.createElement('div');
+      meterTrack.className = 'password-strength-track';
+      meterTrack.setAttribute('aria-hidden', 'true');
+      meterTrack.hidden = true;
+      meterBar = input.ownerDocument.createElement('div');
+      meterBar.className = 'password-strength-bar';
+      meterTrack.append(meterBar);
+      hint.insertAdjacentElement('afterend', meterTrack);
+    }
 
     const syncHint = () => {
       if (!hint) return;
       const valid = [...input.value].length >= PASSWORD_MIN_LENGTH;
       hint.textContent = passwordLengthHint(input.value);
       hint.classList.toggle('is-valid', valid);
+      if (meterTrack && meterBar) {
+        meterTrack.hidden = false;
+        meterBar.style.width = `${passwordLengthPercent(input.value)}%`;
+      }
     };
     const syncToggle = () => {
       const visible = input.type === 'text';
@@ -47,6 +68,10 @@ export function initPasswordFields(root = document) {
       if (hint) {
         hint.textContent = '';
         hint.classList.remove('is-valid');
+      }
+      if (meterTrack && meterBar) {
+        meterTrack.hidden = true;
+        meterBar.style.width = '0%';
       }
       syncToggle();
     });

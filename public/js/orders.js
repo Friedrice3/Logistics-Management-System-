@@ -21,6 +21,8 @@ const field = get('order-search-field');
 const queryInput = get('order-search-query');
 const statusInput = get('order-search-status');
 const statusTabs = get('order-status-tabs');
+const totalPill = get('order-total-pill');
+const driverOrdersGrid = get('driver-orders-grid');
 const emptyAction = get('orders-empty-action');
 const deliverDialog = get('order-deliver-dialog');
 const deliverForm = get('order-deliver-form');
@@ -62,8 +64,13 @@ async function loadOrders() {
     renderExceptionCounts(data.exceptionCounts);
     page = data.page;
     lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
-    get('orders-table-wrap').hidden = data.orders.length === 0;
-    get('orders-empty').hidden = data.orders.length !== 0;
+    const hasOrders = data.orders.length > 0;
+    const isDriver = currentUser.role === 2;
+    get('orders-table-wrap').hidden = !hasOrders || isDriver;
+    driverOrdersGrid.hidden = !hasOrders || !isDriver;
+    get('orders-empty').hidden = hasOrders;
+    totalPill.textContent = `共 ${data.total} 張`;
+    totalPill.hidden = false;
     const filtered = Boolean(search.q);
     get('orders-empty-heading').textContent = filtered ? '沒有符合的訂單' : '還沒有訂單';
     get('orders-empty-description').textContent = filtered
@@ -79,6 +86,7 @@ async function loadOrders() {
     get('order-pagination').hidden = false;
   } catch (error) {
     if (requestRevision === revision) {
+      totalPill.hidden = true;
       renderDriverCounts();
       renderExceptionCounts();
       onError(error);
@@ -276,7 +284,7 @@ function runDetailAction(action, order) {
   if (action === 'reject-return') return forms.showResolution(order, 'reject_return');
 }
 
-get('order-table-body').addEventListener('click', async (event) => {
+async function handleOrderListClick(event) {
   const button = event.target.closest('button[data-action]');
   if (!button) {
     // Clicking anywhere else on a row is a shortcut for the details action.
@@ -310,7 +318,7 @@ get('order-table-body').addEventListener('click', async (event) => {
   showFeedback(feedback, '');
   try {
     await request(`/api/orders/${order.id}/start`, { method: 'POST', body: {} });
-    notify(`訂單 ${order.id} 已開始配送。`);
+    notify(`訂單 #${order.id} 已開始配送。`);
     await loadOrders();
   } catch (error) {
     onError(error);
@@ -319,11 +327,14 @@ get('order-table-body').addEventListener('click', async (event) => {
     button.disabled = false;
     button.textContent = label;
   }
-});
+}
+
+get('order-table-body').addEventListener('click', handleOrderListClick);
+driverOrdersGrid.addEventListener('click', handleOrderListClick);
 
 function openDeliverConfirmation(order) {
   deliverOrder = order;
-  get('order-deliver-id').textContent = order.id;
+  get('order-deliver-id').textContent = `#${order.id}`;
   get('order-deliver-address').textContent = order.address;
   showFeedback(deliverFeedback, '');
   document.documentElement.classList.add('drawer-open');
@@ -414,7 +425,9 @@ await initWorkspace('orders', {
         }),
       );
       clearSearch();
+      totalPill.hidden = true;
       get('orders-table-wrap').hidden = true;
+      driverOrdersGrid.hidden = true;
       get('orders-empty').hidden = true;
       get('order-pagination').hidden = true;
       ordersById.clear();

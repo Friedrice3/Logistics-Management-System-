@@ -148,8 +148,12 @@
 .account-panel,
 .order-panel {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
+}
+
+.order-panel {
+  overflow: hidden;
 }
 
 .account-panel {
@@ -175,11 +179,15 @@
 }
 
 .status-label {
-  padding: 4px 10px;
-  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
   color: var(--muted);
   background: var(--background);
   font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .empty-state {
@@ -340,7 +348,7 @@
   min-height: 44px;
   padding: 10px 16px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   color: var(--ink);
   background: var(--surface);
   font-weight: 600;
