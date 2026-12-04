@@ -50,6 +50,10 @@ button {
 
 button:disabled {
   opacity: 0.6;
+  cursor: not-allowed;
+}
+
+[aria-busy='true'] button:disabled {
   cursor: wait;
 }
 
@@ -72,6 +76,42 @@ textarea {
   border-radius: 7px;
   color: var(--ink);
   background: var(--surface);
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field input,
+.drawer .password-field input {
+  padding-right: 84px;
+}
+
+.password-field button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 0;
+  padding: 0 14px;
+  border-left: 1px solid var(--line);
+  border-radius: 0 7px 7px 0;
+  color: var(--green);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.password-field button:hover:not(:disabled) {
+  background: var(--soft-green);
+}
+
+.password-length-hint:empty {
+  display: none;
+}
+
+.password-length-hint.is-valid {
+  color: var(--green);
 }
 
 label {

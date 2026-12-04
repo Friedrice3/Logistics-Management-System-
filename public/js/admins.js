@@ -1,6 +1,15 @@
 import { request } from './shared/api.js';
-import { initWorkspace, redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
 import { openDrawer } from './shared/drawers.js';
+import { initPasswordFields } from './shared/password.js';
+import {
+  initWorkspace,
+  notify,
+  redirectToLogin,
+  setFormBusy,
+  showFeedback,
+} from './shared/workspace.js';
+
+initPasswordFields();
 
 const panel = document.getElementById('admins-panel');
 const actions = document.getElementById('admin-actions');
@@ -185,7 +194,8 @@ form.addEventListener('submit', async (event) => {
     const { user } = await request('/api/admin/admins', { method: 'POST', body: data });
     form.reset();
     createDialog.close();
-    showFeedback(listFeedback, `已建立管理員「${user.name}」（${user.id}）。`, true);
+    showFeedback(listFeedback, '');
+    notify(`已建立管理員「${user.name}」（${user.id}）。`);
     await loadAdmins();
   } catch (error) {
     if (error.status === 401) {

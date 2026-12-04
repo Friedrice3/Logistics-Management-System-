@@ -1,5 +1,8 @@
 import { request } from './shared/api.js';
+import { initPasswordFields } from './shared/password.js';
 import { redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
+
+initPasswordFields();
 
 const token = new URLSearchParams(location.search).get('token');
 if (location.search) history.replaceState(null, '', '/reset-password');

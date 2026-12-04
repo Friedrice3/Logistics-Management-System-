@@ -85,6 +85,28 @@ function action(target, order, name, label, primary = false) {
   target.append(button);
 }
 
+export function detailActionsFor(order, role) {
+  const actions = [];
+  if (role === 1 && order.status === 4) {
+    actions.push({ name: 'return-request', label: '申請退件', primary: true });
+  }
+  if (role === 3) {
+    if (order.status === 1) {
+      actions.push({ name: 'assign', label: '指派送貨員', primary: true });
+    }
+    if ([5, 6].includes(order.status)) {
+      actions.push({ name: 'confirm-return', label: '確認完成退貨', primary: true });
+    }
+    if (order.status === 6) {
+      actions.push({ name: 'reject-return', label: '拒絕退件', danger: true });
+    }
+    if ([1, 2, 3].includes(order.status)) {
+      actions.push({ name: 'damage', label: '標記損壞退貨', danger: true });
+    }
+  }
+  return actions;
+}
+
 export function renderOrders(orders, role) {
   const headings =
     role === 2
@@ -112,12 +134,25 @@ export function renderOrders(orders, role) {
       cell(row, order.customerFamilyName);
       cell(row, '**** ' + order.phoneLastFour, 'order-id');
     } else {
-      subtext(cell(row, order.recipientName, 'order-address-cell'), order.address);
+      const recipient = cell(row, '', 'order-address-cell');
+      const packageName = document.createElement('strong');
+      packageName.className = 'order-package-name';
+      packageName.textContent = order.package?.name || '未提供包裹名稱';
+      recipient.append(packageName);
+      const details = [order.recipientName, order.address].filter(Boolean).join(' · ');
+      if (details) subtext(recipient, details);
     }
     const badge = document.createElement('span');
     badge.className = `status-label order-status order-status-${order.status}`;
     badge.textContent = statusLabels[order.status];
-    cell(row, '').append(badge);
+    const statusCell = cell(row, '');
+    statusCell.append(badge);
+    if (role === 1 && order.status === 4 && order.withinReturnWindow === true) {
+      const hint = document.createElement('span');
+      hint.className = 'order-return-hint';
+      hint.textContent = '7 天內可無理由退件';
+      statusCell.append(hint);
+    }
     if (role !== 2) cell(row, driverLabel(order));
     const actions = document.createElement('div');
     actions.className = 'order-actions';
@@ -155,10 +190,29 @@ const eventActionLabels = {
 };
 
 let detailRevision = 0;
+let detailRole = null;
+let detailActionHandler = null;
 const detailsDialog = document.getElementById('order-details-dialog');
 detailsDialog.addEventListener('close', () => {
   detailRevision++;
 });
+
+function renderDetailActions(order) {
+  const actions = detailsDialog.querySelector('.order-modal-actions');
+  for (const button of actions.querySelectorAll('.order-detail-action')) button.remove();
+  const close = actions.querySelector('[data-close-order-dialog="order-details-dialog"]');
+  for (const entry of detailActionsFor(order, detailRole)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `order-detail-action ${entry.primary ? 'primary' : 'secondary'}`;
+    if (entry.danger) button.classList.add('order-action-danger');
+    button.textContent = entry.label;
+    button.dataset.detailAction = entry.name;
+    button.setAttribute('aria-label', `${entry.label}：訂單 ${order.id}`);
+    button.addEventListener('click', () => detailActionHandler?.(entry.name, order));
+    actions.insertBefore(button, close);
+  }
+}
 
 function historyMessage(message) {
   const item = document.createElement('li');
@@ -323,9 +377,12 @@ function renderOrderDetailsContent(order) {
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
   document.getElementById('order-photo-count').textContent = '0 張';
+  renderDetailActions(order);
 }
 
-export function showOrderDetails(order, { onError } = {}) {
+export function showOrderDetails(order, { onError, role, onAction } = {}) {
+  detailRole = role ?? null;
+  detailActionHandler = onAction ?? null;
   const revision = ++detailRevision;
   renderOrderDetailsContent(order);
   openDrawer(detailsDialog);

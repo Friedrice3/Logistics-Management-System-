@@ -1,6 +1,7 @@
 import { request } from './shared/api.js';
 import {
   initWorkspace,
+  notify,
   redirectToLogin,
   setFormBusy,
   showFeedback,
@@ -48,7 +49,8 @@ form.addEventListener('submit', async (event) => {
     updateWorkspaceUser(updated);
     fillProfile(updated);
     editing = false;
-    showFeedback(feedback, '個人資料已儲存。', true);
+    showFeedback(feedback, '');
+    notify('個人資料已儲存。');
   } catch (error) {
     if (error.status === 401) redirectToLogin({ message: error.message });
     else showFeedback(feedback, error.message);

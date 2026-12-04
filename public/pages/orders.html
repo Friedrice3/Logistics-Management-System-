@@ -87,6 +87,77 @@
                 </button>
               </div>
             </div>
+            <div
+              id="order-status-tabs"
+              class="order-status-tabs"
+              role="group"
+              aria-label="訂單狀態快速篩選"
+            >
+              <button
+                class="order-status-tab is-active"
+                type="button"
+                data-status-filter=""
+                aria-pressed="true"
+              >
+                全部
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="1"
+                aria-pressed="false"
+              >
+                已建立
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="2"
+                aria-pressed="false"
+              >
+                已指派
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="3"
+                aria-pressed="false"
+              >
+                配送中
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="5"
+                aria-pressed="false"
+              >
+                包裹損壞
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="6"
+                aria-pressed="false"
+              >
+                申請退件
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="4"
+                aria-pressed="false"
+              >
+                已送達
+              </button>
+              <button
+                class="order-status-tab"
+                type="button"
+                data-status-filter="7"
+                aria-pressed="false"
+              >
+                已退件
+              </button>
+            </div>
             <form id="order-search-form" class="order-search" role="search" aria-label="搜尋訂單">
               <div class="field">
                 <label for="order-search-field">搜尋條件</label
@@ -134,8 +205,9 @@
               </table>
             </div>
             <div id="orders-empty" class="empty-state" hidden>
-              <h3>沒有符合的訂單</h3>
+              <h3 id="orders-empty-heading">沒有符合的訂單</h3>
               <p id="orders-empty-description" class="muted"></p>
+              <button id="orders-empty-action" class="primary" type="button" hidden></button>
             </div>
             <div id="order-pagination" class="order-pagination" hidden>
               <p id="order-count" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -224,6 +296,36 @@
               </fieldset>
               <fieldset id="order-package-fields" class="drawer-section">
                 <legend>包裹</legend>
+                <p class="package-presets-label">快速選擇尺寸</p>
+                <div class="package-presets" role="group" aria-label="快速選擇包裹尺寸">
+                  <button
+                    class="package-preset"
+                    type="button"
+                    data-package-preset="small"
+                    aria-pressed="false"
+                  >
+                    <strong>小件</strong>
+                    <span>0.5kg / 15×10×8cm</span>
+                  </button>
+                  <button
+                    class="package-preset"
+                    type="button"
+                    data-package-preset="medium"
+                    aria-pressed="false"
+                  >
+                    <strong>中件</strong>
+                    <span>2kg / 30×25×15cm</span>
+                  </button>
+                  <button
+                    class="package-preset"
+                    type="button"
+                    data-package-preset="large"
+                    aria-pressed="false"
+                  >
+                    <strong>大件</strong>
+                    <span>5kg / 50×40×30cm</span>
+                  </button>
+                </div>
                 <div class="form-grid">
                   <div class="field full-width">
                     <label for="order-package-name">包裹名稱</label
@@ -540,6 +642,34 @@
             <button class="secondary" type="button" data-close-order-dialog="order-details-dialog">
               關閉
             </button>
+          </div>
+        </form>
+      </dialog>
+      <dialog
+        id="order-deliver-dialog"
+        class="order-confirm-dialog"
+        aria-labelledby="order-deliver-heading"
+        aria-describedby="order-deliver-description"
+      >
+        <form id="order-deliver-form">
+          <h2 id="order-deliver-heading">確認已送達</h2>
+          <p id="order-deliver-description" class="order-confirm-description">
+            請確認你已將包裹送達以下地址。確認後訂單狀態會更新為「已送達」。
+          </p>
+          <dl class="order-confirm-summary">
+            <div>
+              <dt>訂單號</dt>
+              <dd id="order-deliver-id"></dd>
+            </div>
+            <div>
+              <dt>收件地址</dt>
+              <dd id="order-deliver-address"></dd>
+            </div>
+          </dl>
+          <p id="order-deliver-feedback" class="error" role="status" tabindex="-1"></p>
+          <div class="order-confirm-actions">
+            <button id="order-deliver-cancel" class="secondary" type="button">取消</button>
+            <button id="order-deliver-confirm" class="primary" type="submit">確認已送達</button>
           </div>
         </form>
       </dialog>

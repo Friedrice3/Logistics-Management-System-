@@ -1,6 +1,15 @@
 import { request } from './shared/api.js';
-import { initWorkspace, redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
 import { openDrawer } from './shared/drawers.js';
+import { initPasswordFields } from './shared/password.js';
+import {
+  initWorkspace,
+  notify,
+  redirectToLogin,
+  setFormBusy,
+  showFeedback,
+} from './shared/workspace.js';
+
+initPasswordFields();
 
 const deliveryLabels = { 1: '步兵', 2: '電單車', 3: '私家車' };
 const panel = document.getElementById('drivers-panel');
@@ -180,7 +189,8 @@ form.addEventListener('submit', async (event) => {
     const { user } = await request('/api/admin/drivers', { method: 'POST', body: data });
     form.reset();
     createDialog.close();
-    showFeedback(listFeedback, `已建立送貨員「${user.name}」（${user.id}）。`, true);
+    showFeedback(listFeedback, '');
+    notify(`已建立送貨員「${user.name}」（${user.id}）。`);
     await loadDrivers();
   } catch (error) {
     if (error.status === 401) redirectToLogin({ message: error.message });

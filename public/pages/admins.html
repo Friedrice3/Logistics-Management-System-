@@ -115,28 +115,52 @@
                 </div>
                 <div class="field">
                   <label for="admin-password">初始密碼</label>
-                  <input
-                    id="admin-password"
-                    name="password"
-                    type="password"
-                    autocomplete="new-password"
-                    minlength="12"
-                    maxlength="256"
-                    placeholder="12 至 256 字元"
-                    required
-                  />
+                  <div class="password-field" data-password-label="初始密碼">
+                    <input
+                      id="admin-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="12"
+                      maxlength="256"
+                      placeholder="12 至 256 字元"
+                      required
+                      aria-describedby="admin-password-hint"
+                      data-password-hint="admin-password-hint"
+                    />
+                    <button type="button" aria-pressed="false" aria-label="顯示初始密碼">
+                      顯示
+                    </button>
+                  </div>
+                  <small
+                    id="admin-password-hint"
+                    class="field-help password-length-hint"
+                    aria-live="polite"
+                  ></small>
                 </div>
                 <div class="field">
                   <label for="admin-confirm-password">確認初始密碼</label>
-                  <input
-                    id="admin-confirm-password"
-                    name="confirmPassword"
-                    type="password"
-                    autocomplete="new-password"
-                    minlength="12"
-                    maxlength="256"
-                    required
-                  />
+                  <div class="password-field" data-password-label="確認初始密碼">
+                    <input
+                      id="admin-confirm-password"
+                      name="confirmPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="12"
+                      maxlength="256"
+                      required
+                      aria-describedby="admin-confirm-hint"
+                      data-password-hint="admin-confirm-hint"
+                    />
+                    <button type="button" aria-pressed="false" aria-label="顯示確認初始密碼">
+                      顯示
+                    </button>
+                  </div>
+                  <small
+                    id="admin-confirm-hint"
+                    class="field-help password-length-hint"
+                    aria-live="polite"
+                  ></small>
                 </div>
               </fieldset>
               <fieldset class="drawer-section">
@@ -195,15 +219,18 @@
               </p>
               <div class="field">
                 <label for="admin-current-password">你的目前密碼</label>
-                <input
-                  id="admin-current-password"
-                  name="currentPassword"
-                  type="password"
-                  autocomplete="current-password"
-                  maxlength="256"
-                  placeholder="輸入目前登入密碼確認"
-                  required
-                />
+                <div class="password-field" data-password-label="目前密碼">
+                  <input
+                    id="admin-current-password"
+                    name="currentPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    maxlength="256"
+                    placeholder="輸入目前登入密碼確認"
+                    required
+                  />
+                  <button type="button" aria-pressed="false" aria-label="顯示目前密碼">顯示</button>
+                </div>
               </div>
             </div>
           </div>

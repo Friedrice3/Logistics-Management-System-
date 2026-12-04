@@ -1,5 +1,5 @@
 import { request } from './shared/api.js';
-import { initWorkspace, redirectToLogin, showFeedback } from './shared/workspace.js';
+import { initWorkspace, notify, redirectToLogin, showFeedback } from './shared/workspace.js';
 import { createRouteMap } from './routes/map.js';
 import { createLocationPicker } from './routes/location.js';
 import { renderSelection, renderPlan } from './routes/view.js';
@@ -223,7 +223,8 @@ get('route-action').addEventListener('click', async () => {
     state.done.add(next.referenceId);
     state.selected.delete(next.referenceId);
     state.orders = state.orders.filter((order) => order.id !== next.referenceId);
-    showFeedback(get('route-feedback'), `訂單 #${next.referenceId} 已確認送達。`, true);
+    showFeedback(get('route-feedback'), '');
+    notify(`訂單 #${next.referenceId} 已確認送達。`);
     redraw(false);
   } catch (error) {
     onError(error);

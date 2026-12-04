@@ -56,6 +56,38 @@ export function initOrderForms({ onSaved, onError, onStale }) {
   let exceptionSubmitLabel = '確認';
   let exceptionBusy = false;
 
+  const packagePresets = {
+    small: { weight: '0.5', length: '15', width: '10', height: '8' },
+    medium: { weight: '2', length: '30', width: '25', height: '15' },
+    large: { weight: '5', length: '50', width: '40', height: '30' },
+  };
+  const presetButtons = document.querySelectorAll('[data-package-preset]');
+  function clearPresetSelection() {
+    for (const button of presetButtons) {
+      button.classList.remove('is-active');
+      button.setAttribute('aria-pressed', 'false');
+    }
+  }
+  for (const button of presetButtons) {
+    button.addEventListener('click', () => {
+      const preset = packagePresets[button.dataset.packagePreset];
+      if (!preset) return;
+      get('order-weight').value = preset.weight;
+      get('order-length').value = preset.length;
+      get('order-width').value = preset.width;
+      get('order-height').value = preset.height;
+      for (const item of presetButtons) {
+        const active = item === button;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-pressed', String(active));
+      }
+    });
+  }
+  for (const id of ['order-weight', 'order-length', 'order-width', 'order-height']) {
+    get(id).addEventListener('input', clearPresetSelection);
+  }
+  form.addEventListener('reset', clearPresetSelection);
+
   function setCloseBusy(dialog, busy) {
     for (const button of document.querySelectorAll(`[data-close-order-dialog="${dialog.id}"]`))
       button.disabled = busy;
