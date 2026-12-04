@@ -7,6 +7,7 @@
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
     <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-176b52?style=flat-square" alt="License: MIT" /></a>
   </p>
   <p>
     <strong>繁體中文</strong> | <a href="./README.en.md">English</a>
@@ -199,10 +200,20 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
 
 ---
 
-## 地圖與第三方資料署名
+## 技術棧與第三方服務署名
 
-送貨員配送路線與包裹追蹤彈出式地圖功能使用下列開源套件與資料服務：
+本專案使用下列開源技術、套件與資料服務：
 
-- 地圖渲染：[Leaflet](https://leafletjs.com/)（v1.9.4，本機載入）與 **Esri World Street Map** 圖磚（含 Esri 與資料提供者署名）
-- 地址定位：香港特別行政區政府 **DATA.GOV.HK 地址搜尋服務（ALS）** 及 [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
-- 路線計算：[OSRM](http://project-osrm.org/)（可透過 `ROUTING_OSRM_URL` 切換至自架服務）
+- **執行環境與後端**：[Node.js](https://nodejs.org/)（≥ 22，原生 ESM、`node:crypto`、`node:test`、`--env-file`）、[Express](https://expressjs.com/)（v5.1）
+- **資料庫與儲存**：[PostgreSQL](https://www.postgresql.org/)（[node-postgres / `pg`](https://node-postgres.com/)，`lms2` Schema + TLS）、[Supabase Storage](https://supabase.com/storage) REST API（選用，供私有訂單照片代理儲存）
+- **前端介面**：原生 HTML5 / CSS3 / ES Modules（無框架、零建置步驟）、`<dialog>`、`<canvas>` 圖片縮壓與瀏覽器 Geolocation API
+- **郵件與開發工具**：[Nodemailer](https://nodemailer.com/)（SMTP 密碼重設）、[Prettier](https://prettier.io/)（v3.6 程式碼格式化）、GitHub Actions（CI 自動化檢查）
+- **地圖渲染**：[Leaflet](https://leafletjs.com/)（v1.9.4，本機載入，BSD-2-Clause）與 **Esri World Street Map** 圖磚（含 Esri 與資料提供者署名）
+- **地址定位**：香港特別行政區政府 **DATA.GOV.HK 地址搜尋服務（ALS）** 及 [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
+- **路線計算**：[OSRM](http://project-osrm.org/)（可透過 `ROUTING_OSRM_URL` 切換至自架服務）
+
+---
+
+## 開源授權（License）
+
+本專案採用 **[MIT License](./LICENSE)** 開源授權（Copyright © 2026 Friedrice3）。詳情請見 [LICENSE](./LICENSE)。

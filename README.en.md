@@ -7,6 +7,7 @@
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
     <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-176b52?style=flat-square" alt="License: MIT" /></a>
   </p>
   <p>
     <a href="./README.md">繁體中文</a> | <strong>English</strong>
@@ -199,10 +200,20 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
 
 ---
 
-## Map & Third-Party Attributions
+## Tech Stack & Third-Party Attributions
 
-Driver route planning and the parcel tracking map popup use the following open-source libraries and external data providers:
+This project is built with the following open-source technologies, libraries, and external data providers:
 
-- Map rendering: [Leaflet](https://leafletjs.com/) (v1.9.4, vendored locally) with **Esri World Street Map** tiles and provider attributions
-- Geocoding: Hong Kong **DATA.GOV.HK Address Lookup Service (ALS)** and [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
-- Routing: [OSRM](http://project-osrm.org/) (configurable via `ROUTING_OSRM_URL` for self-hosted instances)
+- **Runtime & Backend**: [Node.js](https://nodejs.org/) (≥ 22, native ESM, `node:crypto`, `node:test`, `--env-file`), [Express](https://expressjs.com/) (v5.1)
+- **Database & Storage**: [PostgreSQL](https://www.postgresql.org/) ([node-postgres / `pg`](https://node-postgres.com/), `lms2` schema with TLS), [Supabase Storage](https://supabase.com/storage) REST API (optional, for private proof photo proxying)
+- **Frontend**: Vanilla HTML5 / CSS3 / ES Modules (zero-build), `<dialog>`, `<canvas>` client-side image compression, and Browser Geolocation API
+- **Email & Tooling**: [Nodemailer](https://nodemailer.com/) (SMTP password recovery), [Prettier](https://prettier.io/) (v3.6 formatting), GitHub Actions (CI checks)
+- **Map Rendering**: [Leaflet](https://leafletjs.com/) (v1.9.4, vendored locally, BSD-2-Clause) with **Esri World Street Map** tiles and provider attributions
+- **Geocoding**: Hong Kong **DATA.GOV.HK Address Lookup Service (ALS)** and [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
+- **Routing**: [OSRM](http://project-osrm.org/) (configurable via `ROUTING_OSRM_URL` for self-hosted instances)
+
+---
+
+## License
+
+This project is licensed under the **[MIT License](./LICENSE)** (Copyright © 2026 Friedrice3). See [LICENSE](./LICENSE) for details.
