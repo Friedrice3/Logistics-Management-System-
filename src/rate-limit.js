@@ -10,6 +10,7 @@ export function createFixedWindowLimiter({
   now = Date.now,
   message,
   shouldCount = () => true,
+  keyGenerator = (request) => request.ip,
 }) {
   const attempts = new Map();
 
@@ -19,7 +20,7 @@ export function createFixedWindowLimiter({
       if (entry.expiresAt <= timestamp) attempts.delete(key);
     }
 
-    const key = request.ip;
+    const key = keyGenerator(request);
     let entry = attempts.get(key);
     if (!entry && attempts.size >= maxEntries) {
       response.set('Retry-After', String(Math.ceil(windowMs / 1000)));

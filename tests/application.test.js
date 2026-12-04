@@ -32,6 +32,13 @@ function createTestDatabase() {
         throw Object.assign(new Error('Private database details'), { code: 'ECONNRESET' });
       }
 
+      if (sql.includes('FROM lms2.passwords p') && sql.includes('JOIN lms2.admins a')) {
+        const user = database.users.find(
+          (entry) => entry.uid === parameters[0] && entry.role === 3,
+        );
+        return { rows: user ? [{ pwd: user.pwd }] : [], rowCount: user ? 1 : 0 };
+      }
+
       if (sql.includes('JOIN lms2.passwords')) {
         const rows = database.users.filter(
           (user) => user.uname.toLowerCase() === parameters[0].toLowerCase(),
@@ -632,16 +639,20 @@ test('creating an admin verifies current admin password, rate-limits failures, a
   assert.equal(missingCurrent.status, 400);
   assert.match((await missingCurrent.json()).error, /目前管理員密碼/);
 
-  const badBirthDate = await post(
-    '/api/admin/admins',
-    { ...basePayload, currentPassword: password, birthDate: '2026-02-30' },
-    { Cookie: adminOneCookie },
-  );
-  assert.equal(badBirthDate.status, 400);
-  assert.match((await badBirthDate.json()).error, /生日/);
+  for (const birthDate of ['2026-02-30', '2099-12-31', '1899-12-31']) {
+    const badBirthDate = await post(
+      '/api/admin/admins',
+      { ...basePayload, currentPassword: password, birthDate },
+      { Cookie: adminOneCookie },
+    );
+    assert.equal(badBirthDate.status, 400);
+    assert.match((await badBirthDate.json()).error, /生日/);
+  }
   assert.equal(database.transactions.length, txBeforeValidation);
 
-  // Wrong currentPassword rolls back, keeps A1 signed in, and counts toward brute-force rate limit.
+  // Wrong currentPassword is rejected before a transaction is opened, keeps A1 signed in,
+  // and counts toward the brute-force rate limit.
+  const txBeforeWrongPassword = database.transactions.length;
   for (let i = 0; i < 15; i++) {
     const wrong = await post(
       '/api/admin/admins',
@@ -651,6 +662,7 @@ test('creating an admin verifies current admin password, rate-limits failures, a
     assert.equal(wrong.status, 403);
     assert.equal((await wrong.json()).error, '目前管理員密碼不正確。');
   }
+  assert.equal(database.transactions.length, txBeforeWrongPassword);
   assert.equal(database.users.length, 1);
 
   const rateLimited = await post(
@@ -700,4 +712,108 @@ test('creating an admin verifies current admin password, rate-limits failures, a
     (await fetch(baseUrl + '/api/me', { headers: { Cookie: adminTwoCookie } })).status,
     200,
   );
+});
+
+test('admin creation rolls back when the verified password changes before locking', async (t) => {
+  const database = createTestDatabase();
+  const { post } = await startServer(t, database);
+  const { cookie } = await logIn(post);
+  const originalQuery = database.query;
+
+  database.query = async (sql, parameters = []) => {
+    const result = await originalQuery(sql, parameters);
+    if (
+      sql.includes('FROM lms2.passwords p') &&
+      sql.includes('JOIN lms2.admins a') &&
+      !sql.includes('FOR UPDATE')
+    ) {
+      database.users[0].pwd = await hashPassword('Changed-Password-456');
+    }
+    return result;
+  };
+
+  const response = await post(
+    '/api/admin/admins',
+    {
+      username: 'second_admin',
+      familyName: '李',
+      givenName: '嘉欣',
+      email: 'second.admin@example.invalid',
+      phone: '93456789',
+      birthDate: '1996-05-21',
+      location: '九龍觀塘',
+      password: 'Second-Admin-Pass-123',
+      currentPassword: password,
+    },
+    { Cookie: cookie },
+  );
+
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, '密碼已更新，請重新登入。');
+  assert.equal(database.users.length, 1);
+  assert.deepEqual(database.transactions.slice(-3), ['BEGIN', 'ROLLBACK', 'RELEASE']);
+});
+
+test('admin re-authentication rate limits are isolated per Admin account', async (t) => {
+  let clock = Date.now();
+  const database = createTestDatabase();
+  database.users.push({
+    uid: 'A2',
+    uname: 'Second Admin',
+    fname: 'Second',
+    lname: 'Admin',
+    phone: '87654321',
+    location: '',
+    email: 'second-admin@example.com',
+    role: 3,
+    pwd: passwordHash,
+  });
+  const { post } = await startServer(t, database, { now: () => clock });
+  const { cookie: firstCookie } = await logIn(post);
+  const secondLogin = await post('/api/login', { username: 'Second Admin', password });
+  assert.equal(secondLogin.status, 200);
+  const secondCookie = secondLogin.headers.get('set-cookie').split(';')[0];
+
+  const payload = {
+    username: 'third_admin',
+    familyName: '王',
+    givenName: '小明',
+    email: 'third.admin@example.invalid',
+    phone: '61234567',
+    birthDate: '1990-01-01',
+    location: '新界沙田',
+    password: 'Third-Admin-Pass-123',
+  };
+
+  for (let i = 0; i < 15; i++) {
+    const wrong = await post(
+      '/api/admin/admins',
+      { ...payload, currentPassword: 'Wrong-Password-999' },
+      { Cookie: firstCookie },
+    );
+    assert.equal(wrong.status, 403);
+  }
+
+  const blocked = await post(
+    '/api/admin/admins',
+    { ...payload, currentPassword: password },
+    { Cookie: firstCookie },
+  );
+  assert.equal(blocked.status, 429);
+
+  // The second Admin shares the same IP but has an independent limiter key.
+  const otherAdminWrong = await post(
+    '/api/admin/admins',
+    { ...payload, currentPassword: 'Wrong-Password-999' },
+    { Cookie: secondCookie },
+  );
+  assert.equal(otherAdminWrong.status, 403);
+  assert.equal((await otherAdminWrong.json()).error, '目前管理員密碼不正確。');
+
+  const created = await post(
+    '/api/admin/admins',
+    { ...payload, currentPassword: password },
+    { Cookie: secondCookie },
+  );
+  assert.equal(created.status, 201);
 });

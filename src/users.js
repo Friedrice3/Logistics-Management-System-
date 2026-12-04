@@ -127,11 +127,13 @@ function parseOptionalBirthDate(birthDate = '') {
     typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate)
       ? new Date(birthDate + 'T00:00:00Z')
       : null;
+  const today = new Date().toISOString().slice(0, 10);
   if (
     !parsed ||
     !Number.isFinite(parsed.getTime()) ||
-    parsed.getUTCFullYear() < 1 ||
-    parsed.toISOString().slice(0, 10) !== birthDate
+    parsed.getUTCFullYear() < 1900 ||
+    parsed.toISOString().slice(0, 10) !== birthDate ||
+    birthDate > today
   ) {
     throw validationError('請輸入有效的生日。');
   }
@@ -168,12 +170,30 @@ export async function createAdmin(
   }
   validateNewPassword(password);
   const birthday = parseOptionalBirthDate(birthDate);
+
+  // Verify the current Admin outside the transaction so a wrong password costs
+  // neither a new scrypt hash nor a pooled connection holding a row lock.
+  const verifiedActor = await database.query(
+    `SELECT p.pwd
+     FROM lms2.passwords p
+     JOIN lms2.admins a ON a.uid = p.uid
+     WHERE p.uid = $1`,
+    [actorUid],
+  );
+  const actorHash = verifiedActor.rows[0]?.pwd;
+  if (!actorHash) {
+    throw validationError('登入已過期，請重新登入。', 401);
+  }
+  if (!(await verifyPassword(currentPassword, actorHash))) {
+    throw validationError('目前管理員密碼不正確。', 403);
+  }
+
   const passwordHash = await hashPassword(password);
   const client = await database.connect();
 
   try {
     await client.query('BEGIN');
-    const actorResult = await client.query(
+    const currentActor = await client.query(
       `SELECT p.pwd
        FROM lms2.passwords p
        JOIN lms2.admins a ON a.uid = p.uid
@@ -181,12 +201,9 @@ export async function createAdmin(
        FOR UPDATE OF p`,
       [actorUid],
     );
-    const actorHash = actorResult.rows[0]?.pwd;
-    if (!actorHash) {
-      throw validationError('登入已過期，請重新登入。', 401);
-    }
-    if (!(await verifyPassword(currentPassword, actorHash))) {
-      throw validationError('目前管理員密碼不正確。', 403);
+    const currentHash = currentActor.rows[0]?.pwd;
+    if (!currentHash || currentHash !== actorHash) {
+      throw validationError('密碼已更新，請重新登入。', 401);
     }
 
     const result = await client.query(

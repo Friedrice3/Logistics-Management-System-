@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-57%20Unit%20%2B%209%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-61%20Unit%20%2B%209%20PG-176b52?style=flat-square" alt="Tests" />
   </p>
   <p>
     <strong>繁體中文</strong> | <a href="./README.en.md">English</a>
@@ -168,7 +168,7 @@ certs/         本機憑證目錄（已列入 .gitignore，絕不提交）
 ## 測試與檢查
 
 ```sh
-npm test                  # 執行 57 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
+npm test                  # 執行 61 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
 npm run format:check      # 檢查 Prettier 程式碼格式
 ```
 

@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-57%20Unit%20%2B%209%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-61%20Unit%20%2B%209%20PG-176b52?style=flat-square" alt="Tests" />
   </p>
   <p>
     <a href="./README.md">繁體中文</a> | <strong>English</strong>
@@ -168,7 +168,7 @@ certs/         Local TLS certificate directory (.gitignored, never committed)
 ## Testing & Verification
 
 ```sh
-npm test                  # 57 offline unit, RBAC, rate-limit, and secret-hygiene tests
+npm test                  # 61 offline unit, RBAC, rate-limit, and secret-hygiene tests
 npm run format:check      # Prettier code style check
 ```
 

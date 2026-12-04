@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/application.js';
 import { optimizeStopOrder } from '../src/routing/lib/optimize.mjs';
 
-async function setup(t, { role = 2, planner, geocoder } = {}) {
+async function setup(t, { role = 2, planner, geocoder, now, rateLimitMaxEntries } = {}) {
   const user = { uid: 'S1', uname: 'Test Driver', fname: 'Test', lname: 'Driver', role };
   const database = {
     rows: [
@@ -27,6 +27,8 @@ async function setup(t, { role = 2, planner, geocoder } = {}) {
     database,
     deliveryPlanner: planner || (async () => ({ summary: {}, sequence: [], meta: {} })),
     locationGeocoder: geocoder,
+    now,
+    rateLimitMaxEntries,
     logger: { error() {} },
   });
   const server = app.listen(0, '127.0.0.1');
@@ -42,7 +44,7 @@ async function setup(t, { role = 2, planner, geocoder } = {}) {
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    return { status: response.status, data: await response.json() };
+    return { status: response.status, data: await response.json(), headers: response.headers };
   }
   return { database, call };
 }
@@ -122,6 +124,46 @@ test('a plan becomes invalid when an order finishes while the provider is calcul
     database.queries.some(({ sql }) => /INSERT|UPDATE|DELETE/.test(sql)),
     false,
   );
+});
+test('location search validates trimmed Unicode code point length', async (t) => {
+  const queries = [];
+  const { call } = await setup(t, {
+    geocoder: async (query) => {
+      queries.push(query);
+      return [];
+    },
+  });
+  const maximum = '😀'.repeat(150);
+
+  assert.equal(
+    (await call('/api/delivery/locations?q=' + encodeURIComponent(` ${maximum} `))).status,
+    200,
+  );
+  assert.deepEqual(queries, [maximum]);
+  assert.equal(
+    (await call('/api/delivery/locations?q=' + encodeURIComponent('😀'.repeat(151)))).status,
+    400,
+  );
+  assert.equal((await call('/api/delivery/locations?q=' + encodeURIComponent('😀'))).status, 400);
+});
+test('delivery endpoints allow 30 requests per window and return Retry-After when blocked', async (t) => {
+  let clock = Date.now();
+  const { call } = await setup(t, {
+    now: () => clock,
+    geocoder: async () => [],
+  });
+
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await call('/api/delivery/locations?q=Central')).status, 200);
+  }
+
+  const blocked = await call('/api/delivery/locations?q=Central');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.data.error, '操作太頻繁，請稍後再試。');
+  assert.equal(blocked.headers.get('retry-after'), '60');
+
+  clock += 60 * 1000 + 1;
+  assert.equal((await call('/api/delivery/locations?q=Central')).status, 200);
 });
 test('provider errors keep connection details private and do not change orders', async (t) => {
   const { call, database } = await setup(t, {

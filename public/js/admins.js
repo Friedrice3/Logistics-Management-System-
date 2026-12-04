@@ -19,6 +19,7 @@ const submit = document.getElementById('admin-create-submit');
 const formFeedback = document.getElementById('admin-create-feedback');
 const newPasswordInput = document.getElementById('admin-password');
 const confirmation = document.getElementById('admin-confirm-password');
+const currentPasswordInput = document.getElementById('admin-current-password');
 const createCloseButtons = document.querySelectorAll('[data-close-dialog="admin-create-dialog"]');
 let isAdmin = false;
 let currentUserId = '';
@@ -177,8 +178,8 @@ form.addEventListener('submit', async (event) => {
   if (submit.disabled || !isAdmin) return;
   const data = Object.fromEntries(new FormData(form));
   if (data.password !== data.confirmPassword) {
-    confirmation.setCustomValidity('兩次輸入的初始密碼不一致。');
-    confirmation.reportValidity();
+    showFeedback(formFeedback, '兩次輸入的初始密碼不一致。');
+    confirmation.focus();
     return;
   }
   delete data.confirmPassword;
@@ -192,8 +193,15 @@ form.addEventListener('submit', async (event) => {
     showFeedback(listFeedback, `已建立管理員「${user.name}」（${user.id}）。`, true);
     await loadAdmins();
   } catch (error) {
-    if (error.status === 401) redirectToLogin({ message: error.message });
-    else showFeedback(formFeedback, error.message);
+    if (error.status === 401) {
+      redirectToLogin({ message: error.message });
+    } else {
+      if (error.status === 403) {
+        currentPasswordInput.value = '';
+        currentPasswordInput.focus();
+      }
+      showFeedback(formFeedback, error.message);
+    }
   } finally {
     setFormBusy(form, submit, false, '建立管理員帳戶', '建立中…');
     for (const button of createCloseButtons) button.disabled = false;

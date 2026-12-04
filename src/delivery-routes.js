@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { DRIVER_ORDER_LIMIT, orderId, orderError } from './order-validation.js';
+import { DRIVER_ORDER_LIMIT, codePointLength, orderId, orderError } from './order-validation.js';
+import { createFixedWindowLimiter } from './rate-limit.js';
 import { planRoute, ValidationError } from './routing/lib/planner.mjs';
 import { geocode } from './routing/lib/geocode.mjs';
 
@@ -44,23 +45,23 @@ export function createDeliveryRouter({
   requireUser,
   planner = planRoute,
   geocoder = geocode,
+  now = Date.now,
+  maxEntries,
 }) {
   const router = Router();
   const planning = new Set();
-  const attempts = new Map();
+  const limit = createFixedWindowLimiter({
+    maximum: 30,
+    windowMs: 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '操作太頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
   router.use(requireUser, (req, res, next) => {
     if (req.user.role !== 2) return res.status(403).json({ error: '只有送貨員可以使用配送路線。' });
     next();
   });
-  function limit(req, res, next) {
-    const now = Date.now();
-    for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
-    const entry = attempts.get(req.user.uid) || { count: 0, until: now + 60000 };
-    if (entry.count >= 30) return res.status(429).json({ error: '操作太頻繁，請稍後再試。' });
-    entry.count++;
-    attempts.set(req.user.uid, entry);
-    next();
-  }
 
   router.get('/orders', async (req, res) => {
     res.json({ orders: await deliveryOrders(database, req.user.uid), profile: 'driving' });
@@ -68,10 +69,11 @@ export function createDeliveryRouter({
 
   router.get('/locations', limit, async (req, res) => {
     const query = req.query.q;
-    if (typeof query !== 'string' || query.trim().length < 2 || query.length > 150)
-      throw orderError('請輸入 2 至 150 字的地址或地點名稱。');
+    const trimmed = typeof query === 'string' ? query.trim() : '';
+    const length = codePointLength(trimmed);
+    if (length < 2 || length > 150) throw orderError('請輸入 2 至 150 字的地址或地點名稱。');
     try {
-      const results = await geocoder(query.trim(), { limit: 5 });
+      const results = await geocoder(trimmed, { limit: 5 });
       res.json({
         locations: results.map(({ name, address, lat, lng, score, source }) => ({
           name,
