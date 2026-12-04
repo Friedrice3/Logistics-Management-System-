@@ -13,7 +13,7 @@ import {
   resolveOrderException,
 } from './orders.js';
 import { getOrderPhotoBinary, uploadOrderPhoto } from './order-photos.js';
-import { addDriverTrackUpdate } from './order-tracking.js';
+import { addDriverTrackUpdate, getOrderDestination } from './order-tracking.js';
 import { createFixedWindowLimiter } from './rate-limit.js';
 import { MAX_PHOTO_BYTES } from './storage.js';
 
@@ -21,6 +21,7 @@ export function createOrderRouter({
   database,
   requireUser,
   photoStorage = null,
+  geocoder,
   now = Date.now,
   maxEntries,
 }) {
@@ -40,6 +41,14 @@ export function createOrderRouter({
     windowMs: 15 * 60 * 1000,
     keyGenerator: (request) => request.user.uid,
     message: '更新位置過於頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
+  const destinationLimiter = createFixedWindowLimiter({
+    maximum: 30,
+    windowMs: 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '查詢位置過於頻繁，請稍後再試。',
     now,
     maxEntries,
   });
@@ -87,6 +96,9 @@ export function createOrderRouter({
   // those paths are not interpreted as order IDs.
   router.get('/:id', async (req, res) =>
     res.json(await getOrderDetails(database, req.user, req.params.id)),
+  );
+  router.get('/:id/destination', destinationLimiter, async (req, res) =>
+    res.json(await getOrderDestination(database, req.user, req.params.id, { geocoder })),
   );
   router.get('/:id/photos/:photoId', async (req, res) => {
     const { buffer, mimeType } = await getOrderPhotoBinary(

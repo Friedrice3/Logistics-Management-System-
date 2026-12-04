@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-73%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
   </p>
   <p>
     <a href="./README.md">繁體中文</a> | <strong>English</strong>
@@ -95,7 +95,7 @@ Exception / Return Flow (audited atomically in lms2.order_events):
 - The 7-day return window compares database `now()` against `COALESCE(delivered_at, up_date, cdate)`. Character limits count Unicode code points to match PostgreSQL `char_length()`.
 - Strict role privacy: Customers never receive internal `exceptionBy` / `actorUid` / `uploadedBy` / `recordedBy` fields; Drivers only receive delivery addresses, customer surnames, and the last 4 digits of recipient phone numbers.
 - **Delivery & exception proof photos (`lms2.order_photos`)**: Optional photo uploads when confirming delivery, reporting damage, or requesting a return. The client automatically resizes/compresses large photos (> 1.5 MB) via `<canvas>` to ≤ 1600px and ≤ 2 MB; the backend verifies binary magic bytes and role ownership, then proxies images into the Order Details `DELIVERY PROOF` gallery and lightbox.
-- **Parcel tracking (`lms2.track`)**: Lifecycle milestones (order created, assigned, out for delivery, delivered, damage reported, return confirmed) are recorded atomically. Only the assigned Driver on an `OUT_FOR_DELIVERY` (`3`) order can post manual location updates with optional browser GPS coordinates and notes (up to 50 entries per order, rate-limited). Admins and Customers view the read-only tracking timeline inside Order Details and open an on-demand lazy-loaded Leaflet popup map when needed.
+- **Parcel tracking (`lms2.track`)**: Lifecycle milestones (order created, assigned, out for delivery, delivered, damage reported, return confirmed) are recorded atomically. Only the assigned Driver on an `OUT_FOR_DELIVERY` (`3`) order can post manual location updates with optional browser GPS coordinates and notes (up to 50 entries per order, rate-limited). Admins and Customers view the read-only tracking timeline inside Order Details and open an on-demand lazy-loaded Leaflet popup map showing both parcel checkpoints and the delivery destination pin.
 
 ---
 
@@ -126,6 +126,7 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 | `GET /api/orders` | Role-scoped | Search & paginate orders with role-specific counters |
 | `POST /api/orders` | Admin | Atomically create address, package, and `CREATE` order |
 | `GET /api/orders/:id` | Admin / Customer | Order details, `order_events` audit log, `tracks` timeline, and `photos` list |
+| `GET /api/orders/:id/destination` | Admin / Customer | On-demand recipient address geocoding for the tracking map destination pin (rate-limited) |
 | `POST /api/orders/:id/tracks` | Driver | Assigned driver posts a manual location update with optional GPS coordinates and note (rate-limited) |
 | `POST /api/orders/:id/photos?kind=...` | Role-scoped | Upload `delivery`, `damage`, or `return` proof photo (2 MB max, magic-byte checked) |
 | `GET /api/orders/:id/photos/:photoId` | Role-scoped | Role-checked same-origin proxy streaming of private order photos |
@@ -179,7 +180,7 @@ certs/         Local TLS certificate directory (.gitignored, never committed)
 ## Testing & Verification
 
 ```sh
-npm test                  # 73 offline unit, RBAC, rate-limit, and secret-hygiene tests
+npm test                  # 74 offline unit, RBAC, rate-limit, and secret-hygiene tests
 npm run format:check      # Prettier code style check
 ```
 

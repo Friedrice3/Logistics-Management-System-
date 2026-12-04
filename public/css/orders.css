@@ -1424,6 +1424,28 @@
   background: var(--green);
   font-weight: 600;
 }
+.order-track-chip.is-destination {
+  border-color: #e8b7b2;
+  color: #9e2a1f;
+  background: #fef5f4;
+}
+.order-track-chip.is-destination:hover {
+  background: #fdeceb;
+}
+.order-track-chip.is-destination.is-active {
+  border-color: #c0392b;
+  color: var(--surface);
+  background: #c0392b;
+}
+.order-track-badge-destination {
+  color: #9e2a1f;
+  background: #fdeceb;
+}
+.order-track-map-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
 .order-track-pin-wrap {
   background: transparent;
   border: 0;
@@ -1445,6 +1467,14 @@
   color: var(--surface);
   background: var(--green);
   box-shadow: 0 0 0 5px #176b5230;
+}
+.order-track-pin.is-destination {
+  border-color: var(--surface);
+  color: var(--surface);
+  background: #c0392b;
+  box-shadow:
+    0 0 0 4px #c0392b2e,
+    0 2px 8px #001b1228;
 }
 
 .track-gps-row {

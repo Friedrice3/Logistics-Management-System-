@@ -1,7 +1,9 @@
 import { codePointLength, orderError, orderId } from './order-validation.js';
+import { geocode } from './routing/lib/geocode.mjs';
 
 export const MAX_TRACKS_PER_ORDER = 50;
 const RECORDER_ROLE_LABELS = { C: '客戶', S: '送貨員', A: '管理員' };
+const COORD_PATTERN = /^\s*(-?\d+(?:\.\d+)?)\s*[,，]\s*(-?\d+(?:\.\d+)?)\s*$/;
 
 function parseOptionalCoord(value, min, max, label) {
   if (value === undefined || value === null || value === '') return null;
@@ -165,5 +167,79 @@ export async function addDriverTrackUpdate(database, user, id, body) {
     throw error;
   } finally {
     client.release();
+  }
+}
+
+function roundCoord(value) {
+  return Math.round(Number(value) * 1e6) / 1e6;
+}
+
+export async function getOrderDestination(database, user, id, { geocoder = geocode } = {}) {
+  if (![1, 3].includes(user.role)) {
+    throw orderError('只有客戶或管理員可以查看訂單詳細資料。', 403);
+  }
+  const oid = orderId(id);
+  const parameters = [oid];
+  const conditions = ['o.oid = $1'];
+  if (user.role === 1) {
+    conditions.push('o.cuid = $2');
+    parameters.push(user.uid);
+  }
+  const result = await database.query(
+    `SELECT o.oid, a.adreen
+     FROM lms2.orders o
+     JOIN lms2.addresses a ON a.uuid = o.auuid
+     WHERE ${conditions.join(' AND ')}`,
+    parameters,
+  );
+  if (!result.rowCount) {
+    throw orderError('找不到此訂單。', 404);
+  }
+
+  const address = String(result.rows[0].adreen || '').trim();
+  if (!address) return { destination: null };
+
+  const rawCoord = address.match(COORD_PATTERN);
+  if (rawCoord) {
+    const lat = Number(rawCoord[1]);
+    const lng = Number(rawCoord[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180
+    ) {
+      return {
+        destination: {
+          address,
+          matchedName: null,
+          lat: roundCoord(lat),
+          lng: roundCoord(lng),
+        },
+      };
+    }
+  }
+
+  try {
+    const results = await geocoder(address, { limit: 5 });
+    const list = Array.isArray(results) ? results : [];
+    const best = list.find((item) => Number.isFinite(item?.score)) ?? list[0];
+    const lat = Number(best?.lat);
+    const lng = Number(best?.lng);
+    if (!best || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return { destination: null };
+    }
+    return {
+      destination: {
+        address,
+        matchedName: typeof best.name === 'string' && best.name.trim() ? best.name.trim() : null,
+        lat: roundCoord(lat),
+        lng: roundCoord(lng),
+      },
+    };
+  } catch {
+    return { destination: null };
   }
 }

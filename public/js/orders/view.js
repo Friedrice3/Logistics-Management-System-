@@ -254,7 +254,7 @@ let detailPhotos = [];
 let detailTracks = [];
 let lightboxIndex = 0;
 const detailsDialog = document.getElementById('order-details-dialog');
-const trackMapPopup = createTrackMapPopup({ formatDate });
+const trackMapPopup = createTrackMapPopup({ formatDate, request });
 const trackOpenMapButton = document.getElementById('order-track-open-map');
 const trackTypeLabels = { 1: '系統節點', 2: '外送更新' };
 
@@ -296,7 +296,7 @@ function renderOrderTracks(order, tracks) {
     .filter(Boolean)
     .join(' · ');
   document.getElementById('order-track-latest-note').textContent = latest.note || '';
-  trackOpenMapButton.hidden = !hasAnyCoords;
+  trackOpenMapButton.hidden = !hasAnyCoords && !order?.address;
 
   const items = detailTracks.map((track) => {
     const item = document.createElement('li');
@@ -352,7 +352,7 @@ function renderOrderTracks(order, tracks) {
 }
 
 trackOpenMapButton.addEventListener('click', () => {
-  if (detailOrder && detailTracks.length) {
+  if (detailOrder && (detailTracks.length || detailOrder.address)) {
     trackMapPopup.open(detailOrder, detailTracks);
   }
 });

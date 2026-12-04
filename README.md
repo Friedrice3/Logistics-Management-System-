@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-73%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
   </p>
   <p>
     <strong>繁體中文</strong> | <a href="./README.en.md">English</a>
@@ -95,7 +95,7 @@ npm start
 - 7 天退件視窗以資料庫 `now()` 與 `COALESCE(delivered_at, up_date, cdate)` 計算；文字長度上限皆以 Unicode code point 計數（對齊 PostgreSQL `char_length()`）。
 - 訂單詳情對不同角色嚴格分級：Customer 不會收到內部處理人 `exceptionBy` / `actorUid` / `uploadedBy` / `recordedBy`；Driver 僅能看到地址、客戶姓氏及電話尾四位。
 - **簽收與異常照片（`lms2.order_photos`）**：送貨員確認送達或回報損壞、客戶申請退件時均可選填上傳舉證照片（前端自動以 `<canvas>` 將超過 1.5 MB 的大圖縮壓至 ≤ 1600px、≤ 2 MB）；後端驗證二進位 Magic Bytes 與角色權限，並透過同源端點代理串流至訂單詳情右側 `DELIVERY PROOF` 與放大燈箱。
-- **包裹物流追蹤（`lms2.track`）**：系統於建立、派單、開始配送、確認送達、回報損壞與確認退貨時自動原子寫入系統里程碑節點；僅該筆訂單的指派送貨員可於派送中（狀態 3）手動回報目前位置、選填 GPS 經緯度與備註（每單上限 50 筆）。管理員與客戶可於訂單詳情「物流追蹤」分頁唯讀檢視時間軸，點擊按鈕後才按需載入彈出式 Leaflet 地圖檢視路線與標記。
+- **包裹物流追蹤（`lms2.track`）**：系統於建立、派單、開始配送、確認送達、回報損壞與確認退貨時自動原子寫入系統里程碑節點；僅該筆訂單的指派送貨員可於派送中（狀態 3）手動回報目前位置、選填 GPS 經緯度與備註（每單上限 50 筆）。管理員與客戶可於訂單詳情「物流追蹤」分頁唯讀檢視時間軸，點擊按鈕後才按需載入彈出式 Leaflet 地圖，同時標記包裹軌跡與收件終點位置。
 
 ---
 
@@ -126,6 +126,7 @@ npm start
 | `GET /api/orders` | 依角色 | 搜尋與分頁訂單列表（含角色統計數據） |
 | `POST /api/orders` | Admin | 交易建立地址、包裹與 `CREATE` 訂單 |
 | `GET /api/orders/:id` | Admin / Customer | 取得訂單詳情、`order_events` 歷程、`tracks` 物流軌跡與 `photos` 清單 |
+| `GET /api/orders/:id/destination` | Admin / Customer | 按需將訂單收件地址轉為經緯度供追蹤地圖顯示終點（限流保護） |
 | `POST /api/orders/:id/tracks` | Driver | 指派送貨員回報派送中訂單目前位置與選填經緯度／備註（限流保護） |
 | `POST /api/orders/:id/photos?kind=...` | 依角色 | 上傳簽收（`delivery`）／損壞（`damage`）／退件（`return`）照片（上限 2 MB、驗 Magic Bytes） |
 | `GET /api/orders/:id/photos/:photoId` | 依角色 | 依角色權限代理串流私有訂單照片（不外洩 Storage URL） |
@@ -179,7 +180,7 @@ certs/         本機憑證目錄（已列入 .gitignore，絕不提交）
 ## 測試與檢查
 
 ```sh
-npm test                  # 執行 73 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
+npm test                  # 執行 74 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
 npm run format:check      # 檢查 Prettier 程式碼格式
 ```
 

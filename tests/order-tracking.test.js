@@ -54,10 +54,22 @@ function createTrackingTestDatabase() {
       role: 1,
       pwd: passwordHash,
     },
+    {
+      uid: 'C2',
+      uname: 'customer2',
+      fname: 'Ho',
+      lname: 'Two',
+      email: 'c2@example.invalid',
+      phone: '90000006',
+      location: '',
+      role: 1,
+      pwd: passwordHash,
+    },
   ];
   const orders = new Map([
-    ['20', { oid: '20', cuid: 'C1', duid: 'S1', status: 3 }],
-    ['21', { oid: '21', cuid: 'C1', duid: 'S1', status: 2 }],
+    ['20', { oid: '20', cuid: 'C1', duid: 'S1', status: 3, adreen: '銅鑼灣軒尼詩道 500 號' }],
+    ['21', { oid: '21', cuid: 'C1', duid: 'S1', status: 2, adreen: '22.28009, 114.15948' }],
+    ['22', { oid: '22', cuid: 'C1', duid: 'S1', status: 3, adreen: 'BROKEN_PROVIDER_ADDR' }],
   ]);
   const tracks = [];
   const sessions = new Map();
@@ -80,6 +92,13 @@ function createTrackingTestDatabase() {
             ? users.find((u) => u.uid === session.uid)
             : null;
         return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
+      }
+      if (sql.includes('SELECT o.oid, a.adreen')) {
+        const order = orders.get(String(parameters[0]));
+        const ownerOk = parameters.length < 2 || order?.cuid === parameters[1];
+        return order && ownerOk
+          ? { rows: [{ oid: order.oid, adreen: order.adreen }], rowCount: 1 }
+          : { rows: [], rowCount: 0 };
       }
       throw new Error('Unexpected query in tracking test: ' + sql);
     },
@@ -249,4 +268,77 @@ test('POST /api/orders/:id/tracks allows only the assigned Driver on OUT_FOR_DEL
   assert.equal(track.lat, 22.2776);
   assert.equal(track.lng, 114.1726);
   assert.equal(Object.hasOwn(track, 'recordedBy'), false);
+});
+
+test('GET /api/orders/:id/destination enforces RBAC, geocodes recipient address and degrades gracefully', async (t) => {
+  const database = createTrackingTestDatabase();
+  let geocodeCalls = 0;
+  const locationGeocoder = async (query) => {
+    geocodeCalls++;
+    if (query === 'BROKEN_PROVIDER_ADDR') throw new Error('upstream timeout');
+    return [{ name: '希慎廣場', lat: 22.2799123, lng: 114.1837123, score: 95 }];
+  };
+  const app = createApp({ database, locationGeocoder, logger: { error() {} } });
+  const server = await new Promise((resolve) => {
+    const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const baseUrl = 'http://127.0.0.1:' + server.address().port;
+  const login = async (username) => {
+    const res = await fetch(baseUrl + '/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    assert.equal(res.status, 200);
+    return res.headers.get('set-cookie').split(';')[0];
+  };
+  const get = (path, cookie) => fetch(baseUrl + path, { headers: { Cookie: cookie } });
+
+  const adminCookie = await login('admin1');
+  const driverCookie = await login('driver1');
+  const ownerCookie = await login('customer1');
+  const otherCustomerCookie = await login('customer2');
+
+  // Driver cannot query order details/destination; foreign customer gets 404.
+  assert.equal((await get('/api/orders/20/destination', driverCookie)).status, 403);
+  assert.equal((await get('/api/orders/20/destination', otherCustomerCookie)).status, 404);
+
+  // Admin and owning Customer resolve the recipient destination coordinates.
+  const ownerRes = await get('/api/orders/20/destination', ownerCookie);
+  assert.equal(ownerRes.status, 200);
+  assert.deepEqual(await ownerRes.json(), {
+    destination: {
+      address: '銅鑼灣軒尼詩道 500 號',
+      matchedName: '希慎廣場',
+      lat: 22.279912,
+      lng: 114.183712,
+    },
+  });
+
+  const adminRes = await get('/api/orders/20/destination', adminCookie);
+  assert.equal(adminRes.status, 200);
+  assert.equal((await adminRes.json()).destination.matchedName, '希慎廣場');
+
+  // Raw coordinate addresses resolve directly without invoking the external geocoder.
+  const callsBeforeCoord = geocodeCalls;
+  const coordRes = await get('/api/orders/21/destination', adminCookie);
+  assert.equal(coordRes.status, 200);
+  assert.deepEqual(await coordRes.json(), {
+    destination: {
+      address: '22.28009, 114.15948',
+      matchedName: null,
+      lat: 22.28009,
+      lng: 114.15948,
+    },
+  });
+  assert.equal(geocodeCalls, callsBeforeCoord);
+
+  // Geocoder failures return 200 { destination: null } without leaking upstream errors.
+  const brokenRes = await get('/api/orders/22/destination', adminCookie);
+  assert.equal(brokenRes.status, 200);
+  assert.deepEqual(await brokenRes.json(), { destination: null });
 });

@@ -312,6 +312,7 @@ export function createApp({
       database,
       requireUser,
       photoStorage,
+      geocoder: locationGeocoder,
       now,
       maxEntries: rateLimitMaxEntries,
     }),
