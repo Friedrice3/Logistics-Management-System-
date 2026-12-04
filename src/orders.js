@@ -13,6 +13,7 @@ import {
   readReturnRequest,
 } from './order-validation.js';
 import { listOrderPhotos } from './order-photos.js';
+import { appendOrderTrack, listOrderTracks } from './order-tracking.js';
 
 const ACTOR_ROLE_LABELS = { C: '客戶', S: '送貨員', A: '管理員' };
 
@@ -283,10 +284,12 @@ export async function getOrderDetails(database, user, id) {
     [oid],
   );
   const photos = await listOrderPhotos(database, oid, user.role);
+  const tracks = await listOrderTracks(database, oid, user.role);
   return {
     order: publicOrder(result.rows[0], user.role),
     events: events.rows.map((row) => publicOrderEvent(row, user.role)),
     photos,
+    tracks,
   };
 }
 
@@ -324,7 +327,7 @@ export async function customerAddresses(database, id) {
   }));
 }
 
-export async function createOrder(database, body) {
+export async function createOrder(database, body, actorUid = null) {
   const data = readOrder(body);
   const client = await database.connect();
   try {
@@ -358,6 +361,13 @@ export async function createOrder(database, body) {
       'INSERT INTO lms2.orders (cuid,auuid,puuid) VALUES ($1,$2,$3) RETURNING oid',
       [data.customerId, addressId, parcel.rows[0].uuid],
     );
+    await appendOrderTrack(client, {
+      oid: result.rows[0].oid,
+      type: 1,
+      locationName: '香港總部物流中心',
+      note: '訂單已建立，等待指派送貨員',
+      recordedBy: actorUid,
+    });
     await client.query('COMMIT');
     return { id: String(result.rows[0].oid), status: 1, statusName: 'CREATE' };
   } catch (error) {
@@ -386,7 +396,7 @@ export async function availableDrivers(database) {
   }));
 }
 
-export async function assignOrder(database, id, driver) {
+export async function assignOrder(database, id, driver, actorUid = null) {
   const oid = orderId(id);
   const driverId = accountId(driver, 'S');
   const client = await database.connect();
@@ -413,6 +423,13 @@ export async function assignOrder(database, id, driver) {
       driverId,
       oid,
     ]);
+    await appendOrderTrack(client, {
+      oid,
+      type: 1,
+      locationName: '物流分揀站',
+      note: '已指派送貨員準備取件',
+      recordedBy: actorUid,
+    });
     await client.query('COMMIT');
     return { id: oid, status: 2, statusName: 'ASSIGNED' };
   } catch (error) {
@@ -427,22 +444,46 @@ export async function advanceOrder(database, user, id, action) {
   const oid = orderId(id);
   const transition = { start: [2, 3], deliver: [3, 4] }[action];
   if (!transition) throw orderError('無效的配送操作。');
-  // Ownership and the current state are checked atomically in the UPDATE.
   const deliveredAt = action === 'deliver' ? ', delivered_at = COALESCE(delivered_at, now())' : '';
-  const result = await database.query(
-    `UPDATE lms2.orders SET status = $1${deliveredAt}
-     WHERE oid = $2 AND duid = $3 AND status = $4 RETURNING oid`,
-    [transition[1], oid, user.uid, transition[0]],
-  );
-  if (!result.rowCount) {
-    const visible = await database.query(
-      'SELECT oid FROM lms2.orders WHERE oid = $1 AND duid = $2',
-      [oid, user.uid],
+  return withTransaction(database, async (client) => {
+    const result = await client.query(
+      `UPDATE lms2.orders SET status = $1${deliveredAt}
+       WHERE oid = $2 AND duid = $3 AND status = $4
+       RETURNING oid, auuid`,
+      [transition[1], oid, user.uid, transition[0]],
     );
-    if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
-    throw orderError('訂單狀態已變更，請重新整理；配送狀態必須依序更新。', 409);
-  }
-  return { id: oid, status: transition[1], statusName: ORDER_STATUSES[transition[1]] };
+    if (!result.rowCount) {
+      const visible = await client.query(
+        'SELECT oid FROM lms2.orders WHERE oid = $1 AND duid = $2',
+        [oid, user.uid],
+      );
+      if (!visible.rowCount) throw orderError('找不到此訂單。', 404);
+      throw orderError('訂單狀態已變更，請重新整理；配送狀態必須依序更新。', 409);
+    }
+    if (action === 'start') {
+      await appendOrderTrack(client, {
+        oid,
+        type: 1,
+        locationName: '配送出發',
+        note: '送貨員已取件並開始配送',
+        recordedBy: user.uid,
+      });
+    } else {
+      const addressResult = await client.query(
+        'SELECT adreen FROM lms2.addresses WHERE uuid = $1',
+        [result.rows[0].auuid],
+      );
+      await appendOrderTrack(client, {
+        oid,
+        auuid: result.rows[0].auuid,
+        type: 1,
+        locationName: addressResult.rows[0]?.adreen || '收件地址',
+        note: '包裹已送達收件地址',
+        recordedBy: user.uid,
+      });
+    }
+    return { id: oid, status: transition[1], statusName: ORDER_STATUSES[transition[1]] };
+  });
 }
 
 async function withTransaction(database, work) {
@@ -504,6 +545,13 @@ export async function reportOrderDamage(database, user, id, body) {
       actorUid: user.uid,
       reason,
       note: null,
+    });
+    await appendOrderTrack(client, {
+      oid,
+      type: 1,
+      locationName: '異常暫存',
+      note: '已回報包裹損壞，準備退貨處理',
+      recordedBy: user.uid,
     });
     return { id: oid, status: 5, statusName: ORDER_STATUSES[5] };
   });
@@ -591,6 +639,15 @@ export async function resolveOrderException(database, user, id, body) {
       reason: order.exception_reason || null,
       note: note || null,
     });
+    if (confirming) {
+      await appendOrderTrack(client, {
+        oid,
+        type: 1,
+        locationName: '退貨倉庫',
+        note: '倉庫已確認收回退件包裹',
+        recordedBy: user.uid,
+      });
+    }
     return { id: oid, status, statusName: ORDER_STATUSES[status] };
   });
 }

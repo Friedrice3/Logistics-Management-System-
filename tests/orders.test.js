@@ -138,6 +138,9 @@ function createExceptionDatabase(orders, staff = []) {
       });
       return { rowCount: 1, rows: [] };
     }
+    if (statement.startsWith('INSERT INTO lms2.track')) {
+      return { rowCount: 1, rows: [] };
+    }
     if (statement.startsWith('SELECT status FROM lms2.orders WHERE oid = $1 AND duid = $2')) {
       const order = store.get(String(parameters[0]));
       const rows = order && order.duid === parameters[1] ? [{ status: order.status }] : [];
@@ -800,6 +803,27 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   ];
   let lastEventSql = '';
   let lastPhotoSql = '';
+  let lastTrackSql = '';
+  const trackRows = [
+    {
+      uuid: '22222222-2222-4222-8222-222222222222',
+      oid: '77',
+      auuid: null,
+      type: 2,
+      location_name: '灣仔軒尼詩道',
+      note: '派送中',
+      lat: '22.277600',
+      lng: '114.172600',
+      recorded_by: 'S1',
+      tdate: '2026-12-01T02:10:00.000Z',
+      recorder_customer_name: null,
+      recorder_customer_family_name: null,
+      recorder_customer_given_name: null,
+      recorder_staff_family_name: 'Lee',
+      recorder_staff_given_name: 'Driver',
+      recorder_admin_name: null,
+    },
+  ];
   const photoRows = [
     {
       photo_id: '11111111-1111-4111-8111-111111111111',
@@ -827,6 +851,10 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
         lastPhotoSql = sql;
         return { rowCount: photoRows.length, rows: photoRows };
       }
+      if (sql.includes('FROM lms2.track')) {
+        lastTrackSql = sql;
+        return { rowCount: trackRows.length, rows: trackRows };
+      }
       if (sql.includes('FROM lms2.orders o')) {
         if (parameters[1] === 'C2') return { rowCount: 0, rows: [] };
         return { rowCount: 1, rows: [detailRow] };
@@ -838,6 +866,10 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   const admin = await getOrderDetails(database, { uid: 'A1', role: 3 }, '77');
   assert.match(lastEventSql, /LEFT JOIN lms2\.admins ea/);
   assert.match(lastPhotoSql, /LEFT JOIN lms2\.admins ua/);
+  assert.match(lastTrackSql, /LEFT JOIN lms2\.admins ra/);
+  assert.equal(admin.tracks.length, 1);
+  assert.equal(admin.tracks[0].recordedBy, 'S1');
+  assert.equal(admin.tracks[0].recordedByName, 'Lee Driver');
   assert.equal(admin.photos.length, 1);
   assert.equal(admin.photos[0].uploadedBy, 'S1');
   assert.equal(admin.photos[0].uploadedByName, 'Lee Driver');
@@ -856,6 +888,11 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   assert.doesNotMatch(lastEventSql, /lms2\.admins/);
   assert.doesNotMatch(lastEventSql, /actor_staff_given_name/);
   assert.doesNotMatch(lastPhotoSql, /lms2\.admins/);
+  assert.doesNotMatch(lastTrackSql, /lms2\.admins/);
+  assert.equal(customer.tracks.length, 1);
+  assert.equal(Object.hasOwn(customer.tracks[0], 'recordedBy'), false);
+  assert.equal(customer.tracks[0].recordedByRole, '送貨員');
+  assert.equal(customer.tracks[0].recordedByName, 'Lee');
   assert.equal(customer.photos.length, 1);
   assert.equal(Object.hasOwn(customer.photos[0], 'uploadedBy'), false);
   assert.equal(customer.photos[0].uploadedByRole, '送貨員');

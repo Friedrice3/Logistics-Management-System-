@@ -13,6 +13,7 @@ import {
   resolveOrderException,
 } from './orders.js';
 import { getOrderPhotoBinary, uploadOrderPhoto } from './order-photos.js';
+import { addDriverTrackUpdate, getOrderDestination } from './order-tracking.js';
 import { createFixedWindowLimiter } from './rate-limit.js';
 import { MAX_PHOTO_BYTES } from './storage.js';
 
@@ -20,6 +21,7 @@ export function createOrderRouter({
   database,
   requireUser,
   photoStorage = null,
+  geocoder,
   now = Date.now,
   maxEntries,
 }) {
@@ -31,6 +33,22 @@ export function createOrderRouter({
     windowMs: 15 * 60 * 1000,
     keyGenerator: (request) => request.user.uid,
     message: '上傳照片過於頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
+  const trackUpdateLimiter = createFixedWindowLimiter({
+    maximum: 30,
+    windowMs: 15 * 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '更新位置過於頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
+  const destinationLimiter = createFixedWindowLimiter({
+    maximum: 30,
+    windowMs: 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '查詢位置過於頻繁，請稍後再試。',
     now,
     maxEntries,
   });
@@ -63,7 +81,7 @@ export function createOrderRouter({
 
   router.get('/', async (req, res) => res.json(await listOrders(database, req.user, req.query)));
   router.post('/', admin, async (req, res) =>
-    res.status(201).json({ order: await createOrder(database, req.body) }),
+    res.status(201).json({ order: await createOrder(database, req.body, req.user.uid) }),
   );
   router.get('/customers', admin, async (req, res) =>
     res.json({ customers: await findCustomers(database, req.query.q) }),
@@ -78,6 +96,9 @@ export function createOrderRouter({
   // those paths are not interpreted as order IDs.
   router.get('/:id', async (req, res) =>
     res.json(await getOrderDetails(database, req.user, req.params.id)),
+  );
+  router.get('/:id/destination', destinationLimiter, async (req, res) =>
+    res.json(await getOrderDestination(database, req.user, req.params.id, { geocoder })),
   );
   router.get('/:id/photos/:photoId', async (req, res) => {
     const { buffer, mimeType } = await getOrderPhotoBinary(
@@ -106,8 +127,14 @@ export function createOrderRouter({
     );
     res.status(201).json({ photo });
   });
+  router.post('/:id/tracks', trackUpdateLimiter, async (req, res) => {
+    const track = await addDriverTrackUpdate(database, req.user, req.params.id, req.body);
+    res.status(201).json({ track });
+  });
   router.post('/:id/assign', admin, async (req, res) =>
-    res.json({ order: await assignOrder(database, req.params.id, req.body?.driverId) }),
+    res.json({
+      order: await assignOrder(database, req.params.id, req.body?.driverId, req.user.uid),
+    }),
   );
   router.post('/:id/start', driver, async (req, res) =>
     res.json({ order: await advanceOrder(database, req.user, req.params.id, 'start') }),

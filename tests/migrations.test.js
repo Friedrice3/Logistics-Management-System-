@@ -104,3 +104,43 @@ test('005 order photos migration, schema, server check and npm scripts stay cons
   assert.match(server, /lms2\.order_photos/);
   assert.match(server, /order_photos_oid_created_idx/);
 });
+
+test('006 order tracking migration, schema, server check and npm scripts stay consistent', async () => {
+  const [up, down, schema, script, packageJson, server] = await Promise.all([
+    read('database/migrations/006-order-tracking.up.sql'),
+    read('database/migrations/006-order-tracking.down.sql'),
+    read('database/schema.sql'),
+    read('scripts/migrate-order-tracking.js'),
+    read('package.json'),
+    read('src/server.js'),
+  ]);
+  const scripts = JSON.parse(packageJson).scripts;
+
+  assert.match(up, /^BEGIN;/);
+  assert.match(up, /COMMIT;\s*$/);
+  assert.match(up, /CREATE TABLE IF NOT EXISTS lms2\.track/);
+  assert.match(up, /oid bigint NOT NULL REFERENCES lms2\.orders\(oid\) ON DELETE CASCADE/);
+  assert.match(up, /track_coords_pair_check/);
+  assert.match(up, /track_oid_tdate_idx/);
+  assert.match(up, /REVOKE ALL ON TABLE lms2\.track FROM PUBLIC, anon, authenticated/);
+
+  assert.match(down, /^BEGIN;/);
+  assert.match(down, /COMMIT;\s*$/);
+  assert.match(down, /DROP INDEX IF EXISTS lms2\.track_oid_tdate_idx/);
+  assert.match(down, /DROP TABLE IF EXISTS lms2\.track/);
+
+  assert.match(schema, /CREATE TABLE lms2\.track/);
+  assert.match(schema, /track_oid_tdate_idx/);
+
+  assert.match(script, /006-order-tracking\.\$\{direction\}\.sql/);
+  assert.equal(
+    scripts['db:order-tracking:up'],
+    'node --env-file=.env scripts/migrate-order-tracking.js up',
+  );
+  assert.equal(
+    scripts['db:order-tracking:down'],
+    'node --env-file=.env scripts/migrate-order-tracking.js down',
+  );
+  assert.match(server, /lms2\.track/);
+  assert.match(server, /track_oid_tdate_idx/);
+});

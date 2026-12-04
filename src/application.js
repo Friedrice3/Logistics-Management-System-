@@ -174,7 +174,7 @@ export function createApp({
     if (request.path === '/orders') {
       response.set(
         'Content-Security-Policy',
-        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob: https://services.arcgisonline.com; frame-ancestors 'none'; form-action 'self'",
       );
     }
 
@@ -312,6 +312,7 @@ export function createApp({
       database,
       requireUser,
       photoStorage,
+      geocoder: locationGeocoder,
       now,
       maxEntries: rateLimitMaxEntries,
     }),

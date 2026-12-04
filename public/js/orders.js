@@ -30,6 +30,17 @@ const deliverForm = get('order-deliver-form');
 const deliverFeedback = get('order-deliver-feedback');
 const deliverConfirm = get('order-deliver-confirm');
 const deliverCancel = get('order-deliver-cancel');
+const trackDialog = get('order-track-dialog');
+const trackForm = get('order-track-form');
+const trackFeedback = get('order-track-feedback');
+const trackSubmit = get('order-track-submit');
+const trackCancel = get('order-track-cancel');
+const trackGps = get('order-track-gps');
+const trackGpsStatus = get('order-track-gps-status');
+const trackLocation = get('order-track-location');
+const trackNote = get('order-track-note');
+const trackLat = get('order-track-lat');
+const trackLng = get('order-track-lng');
 let currentUser;
 let revision = 0;
 let loading = false;
@@ -39,6 +50,8 @@ let lastPage = 1;
 let ordersById = new Map();
 let deliverOrder = null;
 let deliverBusy = false;
+let trackOrder = null;
+let trackBusy = false;
 const deliverPhotoPicker = createPhotoPicker({
   input: get('order-deliver-photo'),
   previewWrap: get('order-deliver-photo-preview'),
@@ -161,6 +174,13 @@ function updateExceptionCardSelection() {
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  for (const button of document.querySelectorAll(
+    '#driver-order-counts button[data-driver-status]',
+  )) {
+    const active = activeStatus === button.dataset.driverStatus;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
   updateStatusTabs();
 }
 
@@ -259,6 +279,23 @@ get('admin-exception-counts').addEventListener('click', (event) => {
   showFeedback(feedback, '');
   loadOrders();
 });
+get('driver-order-counts').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-driver-status]');
+  if (!button || currentUser?.role !== 2) return;
+  const targetStatus = button.dataset.driverStatus;
+  if (search.field === 'status' && search.q === targetStatus) {
+    clearSearch();
+  } else {
+    field.value = 'status';
+    statusInput.value = targetStatus;
+    updateSearchInput();
+    search = { field: 'status', q: targetStatus };
+    page = 1;
+    updateExceptionCardSelection();
+  }
+  showFeedback(feedback, '');
+  loadOrders();
+});
 get('orders-refresh').addEventListener('click', () => {
   showFeedback(feedback, '');
   loadOrders();
@@ -319,8 +356,9 @@ async function handleOrderListClick(event) {
       action === 'confirm-return' ? 'confirm_return' : 'reject_return',
     );
   }
-  if (currentUser.role !== 2 || !['start', 'deliver'].includes(action)) return;
+  if (currentUser.role !== 2 || !['start', 'deliver', 'track'].includes(action)) return;
   if (action === 'deliver') return openDeliverConfirmation(order);
+  if (action === 'track') return openTrackDialog(order);
   button.disabled = true;
   const label = button.textContent;
   button.textContent = '更新中…';
@@ -411,6 +449,108 @@ deliverForm.addEventListener('submit', async (event) => {
     deliverPhotoPicker.setDisabled(false);
     deliverConfirm.textContent = '確認已送達';
     if (!deliverDialog.open) deliverOrder = null;
+  }
+});
+
+function openTrackDialog(order) {
+  if (currentUser?.role !== 2 || order.status !== 3) return;
+  trackOrder = order;
+  trackForm.reset();
+  get('order-track-id').textContent = `#${order.id}`;
+  get('order-track-address').textContent = order.address;
+  trackGpsStatus.textContent = '';
+  showFeedback(trackFeedback, '');
+  document.documentElement.classList.add('drawer-open');
+  trackDialog.showModal();
+  trackLocation.focus();
+}
+
+trackDialog.addEventListener('cancel', (event) => {
+  if (trackBusy) event.preventDefault();
+});
+trackDialog.addEventListener('close', () => {
+  if (!document.querySelector('dialog.drawer[open]')) {
+    document.documentElement.classList.remove('drawer-open');
+  }
+  if (!trackBusy) trackOrder = null;
+});
+trackCancel.addEventListener('click', () => trackDialog.close());
+
+trackGps.addEventListener('click', () => {
+  if (trackBusy) return;
+  if (!navigator.geolocation) {
+    trackGpsStatus.textContent = '此瀏覽器不支援 GPS 定位。';
+    return;
+  }
+  trackGps.disabled = true;
+  trackGpsStatus.textContent = '定位中…';
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const lat = position.coords.latitude.toFixed(6);
+      const lng = position.coords.longitude.toFixed(6);
+      trackLat.value = lat;
+      trackLng.value = lng;
+      trackGpsStatus.textContent = `已取得座標 (${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)})`;
+      trackGps.disabled = false;
+    },
+    () => {
+      trackGpsStatus.textContent = '無法讀取定位，請手動輸入目前位置。';
+      trackGps.disabled = false;
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+  );
+});
+
+trackForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (trackBusy || !trackOrder || currentUser?.role !== 2) return;
+  const order = trackOrder;
+  const locationName = trackLocation.value.trim();
+  const note = trackNote.value.trim();
+  const lat = trackLat.value.trim();
+  const lng = trackLng.value.trim();
+  if (!locationName) {
+    showFeedback(trackFeedback, '請填寫目前位置。');
+    trackLocation.focus();
+    return;
+  }
+  if (Boolean(lat) !== Boolean(lng)) {
+    showFeedback(trackFeedback, '請同時填寫緯度與經度，或兩欄皆留空。');
+    return;
+  }
+  trackBusy = true;
+  trackForm.setAttribute('aria-busy', 'true');
+  trackSubmit.disabled = true;
+  trackCancel.disabled = true;
+  trackGps.disabled = true;
+  trackSubmit.textContent = '儲存中…';
+  showFeedback(trackFeedback, '');
+  try {
+    await request(`/api/orders/${order.id}/tracks`, {
+      method: 'POST',
+      body: {
+        locationName,
+        note,
+        ...(lat && lng ? { lat: Number(lat), lng: Number(lng) } : {}),
+      },
+    });
+    trackDialog.close();
+    notify(`已更新訂單 #${order.id} 的包裹位置。`);
+  } catch (error) {
+    if (error.status === 401) {
+      onError(error);
+    } else {
+      showFeedback(trackFeedback, error.message);
+      if (error.status === 409 || error.status === 404) await loadOrders();
+    }
+  } finally {
+    trackBusy = false;
+    trackForm.setAttribute('aria-busy', 'false');
+    trackSubmit.disabled = false;
+    trackCancel.disabled = false;
+    trackGps.disabled = false;
+    trackSubmit.textContent = '儲存位置';
+    if (!trackDialog.open) trackOrder = null;
   }
 });
 

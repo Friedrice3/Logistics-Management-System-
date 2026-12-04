@@ -5,10 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#176b52" />
     <title>訂單管理 · Parcel</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/css/base.css" />
     <link rel="stylesheet" href="/css/workspace.css" />
     <link rel="stylesheet" href="/css/orders.css" />
     <link rel="stylesheet" href="/css/drawers.css" />
+    <script defer src="/vendor/leaflet/leaflet.js"></script>
     <script type="module" src="/js/orders.js"></script>
   </head>
   <body>
@@ -29,7 +31,7 @@
               <p id="page-description" class="muted">查看訂單與配送進度。</p>
             </div>
             <div class="orders-heading-stats">
-              <dl
+              <div
                 id="driver-order-counts"
                 class="driver-order-counts"
                 aria-label="我的配送工作"
@@ -37,15 +39,27 @@
                 aria-atomic="true"
                 hidden
               >
-                <div>
-                  <dt>待接取</dt>
-                  <dd id="driver-assigned-count">—</dd>
-                </div>
-                <div>
-                  <dt>派送中</dt>
-                  <dd id="driver-delivery-count">—</dd>
-                </div>
-              </dl>
+                <button
+                  class="driver-count-card"
+                  type="button"
+                  data-driver-status="2"
+                  aria-pressed="false"
+                  aria-label="查看待接取訂單"
+                >
+                  <span>待接取</span>
+                  <strong id="driver-assigned-count">—</strong>
+                </button>
+                <button
+                  class="driver-count-card"
+                  type="button"
+                  data-driver-status="3"
+                  aria-pressed="false"
+                  aria-label="查看派送中訂單"
+                >
+                  <span>派送中</span>
+                  <strong id="driver-delivery-count">—</strong>
+                </button>
+              </div>
               <div
                 id="admin-exception-counts"
                 class="exception-counts"
@@ -598,6 +612,15 @@
                   >
                     包裹資料</button
                   ><button
+                    id="order-details-tab-4"
+                    type="button"
+                    role="tab"
+                    aria-controls="order-details-panel-4"
+                    aria-selected="false"
+                    tabindex="-1"
+                  >
+                    物流追蹤</button
+                  ><button
                     id="order-details-tab-3"
                     type="button"
                     role="tab"
@@ -647,6 +670,35 @@
                     hidden
                   >
                     <dl id="order-detail-package" class="detail-fields"></dl>
+                  </section>
+                  <section
+                    id="order-details-panel-4"
+                    role="tabpanel"
+                    aria-labelledby="order-details-tab-4"
+                    hidden
+                  >
+                    <div id="order-track-latest" class="order-track-latest" hidden>
+                      <div class="order-track-latest-head">
+                        <div>
+                          <span class="eyebrow">目前最新位置</span>
+                          <strong
+                            id="order-track-latest-location"
+                            class="order-track-latest-location"
+                          ></strong>
+                          <p id="order-track-latest-meta" class="order-track-latest-meta"></p>
+                        </div>
+                        <button
+                          id="order-track-open-map"
+                          type="button"
+                          class="primary order-track-map-trigger"
+                          hidden
+                        >
+                          在地圖上查看位置
+                        </button>
+                      </div>
+                      <p id="order-track-latest-note" class="order-track-latest-note"></p>
+                    </div>
+                    <ol id="order-detail-tracks" class="order-history" aria-live="polite"></ol>
                   </section>
                   <section
                     id="order-details-panel-3"
@@ -775,6 +827,98 @@
           <span id="order-lightbox-counter" class="order-lightbox-counter"></span>
           <button id="order-lightbox-next" type="button" class="secondary">下一張</button>
         </div>
+      </dialog>
+      <dialog
+        id="order-track-map-dialog"
+        class="order-lightbox order-track-map-dialog"
+        aria-labelledby="order-track-map-heading"
+      >
+        <div class="order-lightbox-head">
+          <h2 id="order-track-map-heading" class="order-track-map-heading">包裹位置地圖</h2>
+          <button
+            id="order-track-map-close"
+            type="button"
+            class="dialog-close"
+            aria-label="關閉包裹位置地圖"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="order-track-map-wrap">
+          <div id="order-track-map" class="order-track-map" aria-label="包裹位置軌跡地圖"></div>
+          <p id="order-track-map-tile-error" class="order-track-map-error" hidden>
+            底圖暫時無法載入，仍可查看下方節點資訊。
+          </p>
+        </div>
+        <div class="order-track-map-footer">
+          <div class="order-track-map-selected">
+            <div>
+              <span id="order-track-map-badge" class="status-label driver-available"></span>
+              <strong id="order-track-map-title"></strong>
+              <p id="order-track-map-meta" class="order-track-map-meta"></p>
+            </div>
+            <span id="order-track-map-coords" class="order-track-coords"></span>
+          </div>
+          <div id="order-track-map-chips" class="order-track-chips"></div>
+          <p id="order-track-map-dest-note" class="order-track-map-note" hidden></p>
+        </div>
+      </dialog>
+      <dialog
+        id="order-track-dialog"
+        class="order-confirm-dialog"
+        aria-labelledby="order-track-heading"
+      >
+        <form id="order-track-form" autocomplete="off">
+          <h2 id="order-track-heading">更新包裹位置</h2>
+          <dl class="order-confirm-summary">
+            <div>
+              <dt>訂單號</dt>
+              <dd id="order-track-id"></dd>
+            </div>
+            <div>
+              <dt>收件地址</dt>
+              <dd id="order-track-address"></dd>
+            </div>
+          </dl>
+          <div class="track-gps-row">
+            <button id="order-track-gps" type="button" class="secondary">讀取目前 GPS 座標</button>
+            <span id="order-track-gps-status" class="field-help"></span>
+          </div>
+          <div class="field">
+            <label for="order-track-location">目前位置</label>
+            <input
+              id="order-track-location"
+              name="locationName"
+              maxlength="150"
+              placeholder="例如：灣仔軒尼詩道近修頓球場"
+              required
+            />
+          </div>
+          <div class="field">
+            <label for="order-track-note">備註 <span class="optional">選填</span></label>
+            <input
+              id="order-track-note"
+              name="note"
+              maxlength="200"
+              placeholder="例如：預計 15 分鐘內送達"
+            />
+          </div>
+          <div class="form-grid track-coords-grid">
+            <div class="field">
+              <label for="order-track-lat">緯度 <span class="optional">選填</span></label>
+              <input id="order-track-lat" name="lat" inputmode="decimal" placeholder="22.2776" />
+            </div>
+            <div class="field">
+              <label for="order-track-lng">經度 <span class="optional">選填</span></label>
+              <input id="order-track-lng" name="lng" inputmode="decimal" placeholder="114.1726" />
+            </div>
+          </div>
+          <p id="order-track-feedback" class="error" role="status" tabindex="-1"></p>
+          <div class="order-confirm-actions">
+            <button id="order-track-cancel" class="secondary" type="button">取消</button>
+            <button id="order-track-submit" class="primary" type="submit">儲存位置</button>
+          </div>
+        </form>
       </dialog>
     </div>
     <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>

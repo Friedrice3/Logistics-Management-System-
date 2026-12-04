@@ -6,7 +6,8 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-70%20Unit%20%2B%2010%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-176b52?style=flat-square" alt="License: MIT" /></a>
   </p>
   <p>
     <a href="./README.md">繁體中文</a> | <strong>English</strong>
@@ -30,9 +31,9 @@
 
 | Role | UID Prefix & Table | Key Capabilities |
 | --- | --- | --- |
-| **Admin** | `A*` · `lms2.admins` | Search all orders, create orders (with saved or new customer addresses), assign drivers (concurrency-safe 10-order cap), resolve damage/return exceptions with audit history, manage Driver Directory (`/drivers`) and Admin Directory (`/admins`) |
-| **Driver** | `S*` · `lms2.staff` | View assigned orders (privacy-masked to customer surname + last 4 phone digits), advance delivery sequentially (Start Delivery → Confirm Delivery), report parcel damage, and plan multi-stop delivery routes (`/routes`) |
-| **Customer** | `C*` · `lms2.customers` | Self-register, sign in, manage profile and password, track personal orders and sanitized exception history, and submit return requests (no-reason within 7 days; 10–300 character reason after 7 days) |
+| **Admin** | `A*` · `lms2.admins` | Search all orders, create orders (with saved or new customer addresses), assign drivers (concurrency-safe 10-order cap), resolve damage/return exceptions with audit history, view order tracking timelines & popup maps, manage Driver Directory (`/drivers`) and Admin Directory (`/admins`) |
+| **Driver** | `S*` · `lms2.staff` | View assigned orders (privacy-masked to customer surname + last 4 phone digits; clickable stat cards for instant filtering), advance delivery sequentially (Start Delivery → Confirm Delivery), post manual location updates with optional GPS while out for delivery, report parcel damage, and plan multi-stop delivery routes (`/routes`) |
+| **Customer** | `C*` · `lms2.customers` | Self-register, sign in, manage profile and password, track personal parcel timelines & on-demand popup maps, view sanitized exception history, and submit return requests (no-reason within 7 days; 10–300 character reason after 7 days) |
 
 ---
 
@@ -60,8 +61,9 @@ Open the URL printed in the terminal (e.g., `http://localhost:3001/login`). Do n
   npm run db:order-exceptions:up
   npm run db:order-exception-audit:up
   npm run db:order-photos:up
+  npm run db:order-tracking:up
   ```
-  Rollback scripts are `db:order-photos:down`, `db:order-exception-audit:down`, `db:order-exceptions:down`, and `db:password-reset:down` (orders in statuses 5–7 must be resolved back to 1–4 before rolling back `003`).
+  Rollback scripts are `db:order-tracking:down`, `db:order-photos:down`, `db:order-exception-audit:down`, `db:order-exceptions:down`, and `db:password-reset:down` (orders in statuses 5–7 must be resolved back to 1–4 before rolling back `003`).
 - **Proof photo storage (optional)**: Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `ORDER_PHOTOS_BUCKET=order-photos` (private bucket, 2 MB max, JPEG/PNG/WebP) in `.env`. Images are proxied through same-origin API endpoints so the project URL is never exposed to browsers.
 - **Reverse-proxy deployment**: Defaults to `HOST=127.0.0.1` and `COOKIE_SECURE=false`. Set `HOST`, `COOKIE_SECURE=true`, and `TRUST_PROXY` behind HTTPS proxies.
 
@@ -92,8 +94,9 @@ Exception / Return Flow (audited atomically in lms2.order_events):
 
 - Package dimensions are entered/displayed in `cm` (up to 3 decimals) and stored in `mm` using integer arithmetic to avoid floating-point drift; weight range is `0.01–999.99 kg`.
 - The 7-day return window compares database `now()` against `COALESCE(delivered_at, up_date, cdate)`. Character limits count Unicode code points to match PostgreSQL `char_length()`.
-- Strict role privacy: Customers never receive internal `exceptionBy` / `actorUid` / `uploadedBy` fields; Drivers only receive delivery addresses, customer surnames, and the last 4 digits of recipient phone numbers.
+- Strict role privacy: Customers never receive internal `exceptionBy` / `actorUid` / `uploadedBy` / `recordedBy` fields; Drivers only receive delivery addresses, customer surnames, and the last 4 digits of recipient phone numbers.
 - **Delivery & exception proof photos (`lms2.order_photos`)**: Optional photo uploads when confirming delivery, reporting damage, or requesting a return. The client automatically resizes/compresses large photos (> 1.5 MB) via `<canvas>` to ≤ 1600px and ≤ 2 MB; the backend verifies binary magic bytes and role ownership, then proxies images into the Order Details `DELIVERY PROOF` gallery and lightbox.
+- **Parcel tracking (`lms2.track`)**: Lifecycle milestones (order created, assigned, out for delivery, delivered, damage reported, return confirmed) are recorded atomically. Only the assigned Driver on an `OUT_FOR_DELIVERY` (`3`) order can post manual location updates with optional browser GPS coordinates and notes (up to 50 entries per order, rate-limited). Admins and Customers view the read-only tracking timeline inside Order Details and open an on-demand lazy-loaded Leaflet popup map showing both parcel checkpoints and the delivery destination pin.
 
 ---
 
@@ -123,7 +126,9 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 | `POST /api/admin/admins` | Admin | Create an Admin account (`A*`) with password re-authentication |
 | `GET /api/orders` | Role-scoped | Search & paginate orders with role-specific counters |
 | `POST /api/orders` | Admin | Atomically create address, package, and `CREATE` order |
-| `GET /api/orders/:id` | Admin / Customer | Order details, `order_events` audit log, and `photos` list |
+| `GET /api/orders/:id` | Admin / Customer | Order details, `order_events` audit log, `tracks` timeline, and `photos` list |
+| `GET /api/orders/:id/destination` | Admin / Customer | On-demand recipient address geocoding for the tracking map destination pin (rate-limited) |
+| `POST /api/orders/:id/tracks` | Driver | Assigned driver posts a manual location update with optional GPS coordinates and note (rate-limited) |
 | `POST /api/orders/:id/photos?kind=...` | Role-scoped | Upload `delivery`, `damage`, or `return` proof photo (2 MB max, magic-byte checked) |
 | `GET /api/orders/:id/photos/:photoId` | Role-scoped | Role-checked same-origin proxy streaming of private order photos |
 | `GET /api/orders/customers?q=...` | Admin | Look up customer accounts |
@@ -147,7 +152,7 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 public/
   pages/       login.html, register.html, forgot-password.html, reset-password.html,
                orders.html, routes.html, drivers.html, admins.html, profile.html, password.html
-  js/          Page modules; shared/ (api, workspace, drawers, password, photos), orders/, routes/
+  js/          Page modules; shared/ (api, workspace, drawers, password, photos), orders/ (forms, view, tracking-map), routes/
   css/         base.css, auth.css, workspace.css, drawers.css, orders.css, routes.css
 src/
   server.js            HTTP startup, environment/schema checks, graceful shutdown
@@ -156,14 +161,15 @@ src/
   password-reset.js    Email password recovery and token lifecycle
   orders.js            Transactional order creation, assignment locking, state machine, audit events
   order-photos.js      Proof photo RBAC, orphan-cleanup persistence, and proxy streaming
-  order-routes.js      Order & photo API routes and role guards
+  order-tracking.js    Tracking RBAC, automatic lifecycle milestones, and driver location updates
+  order-routes.js      Order, photo, and tracking API routes and role guards
   order-validation.js  Field limits, search parsing, Unicode length checks, cm/mm conversion
   storage.js           Supabase Storage REST client, magic-byte detector, and in-memory test store
   delivery-routes.js   Driver route planning API
   routing/             Geocoding, OSRM matrix/route client, Held–Karp stop optimization
   auth.js / db.js      scrypt hashing, SHA-256 token digest, PostgreSQL pool & TLS config
   rate-limit.js / mailer.js
-database/      schema.sql (10 lms2 tables) and migrations/ (002–005 up/down SQL)
+database/      schema.sql (10 lms2 tables) and migrations/ (002–006 up/down SQL)
 scripts/       setup.js, initialize.js, migrate-*.js
 tests/         Offline unit & secret-hygiene tests; integration/orders.test.js (local PostgreSQL)
 docs/assets/   README brand artwork
@@ -175,7 +181,7 @@ certs/         Local TLS certificate directory (.gitignored, never committed)
 ## Testing & Verification
 
 ```sh
-npm test                  # 70 offline unit, RBAC, rate-limit, and secret-hygiene tests
+npm test                  # 74 offline unit, RBAC, rate-limit, and secret-hygiene tests
 npm run format:check      # Prettier code style check
 ```
 
@@ -186,18 +192,28 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
   node --test tests/integration/orders.test.js
 ```
 
-> The local test PostgreSQL instance must allow creating schemas and have `anon` and `authenticated` roles present for the schema's `REVOKE` statement. The suite verifies role isolation, concurrent assignment capping, exception audit history, UID privacy, Admin directory listing, password re-authentication, and proof photo upload/streaming.
+> The local test PostgreSQL instance must allow creating schemas and have `anon` and `authenticated` roles present for the schema's `REVOKE` statement. The suite verifies role isolation, concurrent assignment capping, exception audit history, UID privacy, Admin directory listing, password re-authentication, proof photo upload/streaming, and parcel tracking milestones & driver-only location updates.
 
 ### Out of Current Scope
 
-- Deleting/deactivating Admin accounts, role changes, order cancellation/reassignment/editing, standalone address book management, and live parcel location tracking.
+- Deleting/deactivating Admin accounts, role changes, order cancellation/reassignment/editing, and standalone address book management.
 
 ---
 
-## Map & Third-Party Attributions
+## Tech Stack & Third-Party Attributions
 
-Driver route planning uses the following open-source libraries and external data providers:
+This project is built with the following open-source technologies, libraries, and external data providers:
 
-- Map rendering: [Leaflet](https://leafletjs.com/) (v1.9.4, vendored locally) with **Esri World Street Map** tiles and provider attributions
-- Geocoding: Hong Kong **DATA.GOV.HK Address Lookup Service (ALS)** and [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
-- Routing: [OSRM](http://project-osrm.org/) (configurable via `ROUTING_OSRM_URL` for self-hosted instances)
+- **Runtime & Backend**: [Node.js](https://nodejs.org/) (≥ 22, native ESM, `node:crypto`, `node:test`, `--env-file`), [Express](https://expressjs.com/) (v5.1)
+- **Database & Storage**: [PostgreSQL](https://www.postgresql.org/) ([node-postgres / `pg`](https://node-postgres.com/), `lms2` schema with TLS), [Supabase Storage](https://supabase.com/storage) REST API (optional, for private proof photo proxying)
+- **Frontend**: Vanilla HTML5 / CSS3 / ES Modules (zero-build), `<dialog>`, `<canvas>` client-side image compression, and Browser Geolocation API
+- **Email & Tooling**: [Nodemailer](https://nodemailer.com/) (SMTP password recovery), [Prettier](https://prettier.io/) (v3.6 formatting), GitHub Actions (CI checks)
+- **Map Rendering**: [Leaflet](https://leafletjs.com/) (v1.9.4, vendored locally, BSD-2-Clause) with **Esri World Street Map** tiles and provider attributions
+- **Geocoding**: Hong Kong **DATA.GOV.HK Address Lookup Service (ALS)** and [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
+- **Routing**: [OSRM](http://project-osrm.org/) (configurable via `ROUTING_OSRM_URL` for self-hosted instances)
+
+---
+
+## License
+
+This project is licensed under the **[MIT License](./LICENSE)** (Copyright © 2026 Friedrice3). See [LICENSE](./LICENSE) for details.

@@ -6,7 +6,8 @@
     <img src="https://img.shields.io/badge/Express-5.1-222222?style=flat-square&logo=express&logoColor=white" alt="Express 5.1" />
     <img src="https://img.shields.io/badge/PostgreSQL-lms2-336791?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL lms2" />
     <img src="https://img.shields.io/badge/Leaflet-1.9.4-199900?style=flat-square&logo=leaflet&logoColor=white" alt="Leaflet 1.9.4" />
-    <img src="https://img.shields.io/badge/Tests-70%20Unit%20%2B%2010%20PG-176b52?style=flat-square" alt="Tests" />
+    <img src="https://img.shields.io/badge/Tests-74%20Unit%20%2B%2011%20PG-176b52?style=flat-square" alt="Tests" />
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-176b52?style=flat-square" alt="License: MIT" /></a>
   </p>
   <p>
     <strong>繁體中文</strong> | <a href="./README.en.md">English</a>
@@ -30,9 +31,9 @@
 
 | 角色 | UID 前綴與資料表 | 核心能力 |
 | --- | --- | --- |
-| **管理員（Admin）** | `A*` · `lms2.admins` | 查詢全站訂單、建立訂單（支援重用客戶地址）、派單（併發鎖定 10 單上限）、審核異常／退件與審計歷程、管理送貨員名單（`/drivers`）與管理員名單（`/admins`） |
-| **送貨員（Driver）** | `S*` · `lms2.staff` | 查看指派訂單（收件人僅顯示姓氏與電話尾四位）、依序推進開始配送／確認送達、回報包裹損壞、使用互動式配送路線規劃（`/routes`） |
-| **客戶（Customer）** | `C*` · `lms2.customers` | 公開註冊、登入與修改個人資料／密碼、追蹤個人訂單與去敏異常歷程、已送達訂單 7 天內無理由退件（逾 7 天須填寫 10–300 字原因） |
+| **管理員（Admin）** | `A*` · `lms2.admins` | 查詢全站訂單、建立訂單（支援重用客戶地址）、派單（併發鎖定 10 單上限）、審核異常／退件與審計歷程、查閱訂單物流追蹤與地圖、管理送貨員名單（`/drivers`）與管理員名單（`/admins`） |
+| **送貨員（Driver）** | `S*` · `lms2.staff` | 查看指派訂單（收件人僅顯示姓氏與電話尾四位，可點計數卡快速篩選）、依序推進開始配送／確認送達、派送中手動回報位置（支援 GPS 定位）、回報包裹損壞、使用互動式配送路線規劃（`/routes`） |
+| **客戶（Customer）** | `C*` · `lms2.customers` | 公開註冊、登入與修改個人資料／密碼、追蹤個人訂單物流軌跡與彈出式地圖、查閱去敏異常歷程、已送達訂單 7 天內無理由退件（逾 7 天須填寫 10–300 字原因） |
 
 ---
 
@@ -60,8 +61,9 @@ npm start
   npm run db:order-exceptions:up
   npm run db:order-exception-audit:up
   npm run db:order-photos:up
+  npm run db:order-tracking:up
   ```
-  對應回滾指令為 `db:order-photos:down`、`db:order-exception-audit:down`、`db:order-exceptions:down`、`db:password-reset:down`（回滾 `003` 前須先將狀態 5–7 的訂單處理回 1–4）。
+  對應回滾指令為 `db:order-tracking:down`、`db:order-photos:down`、`db:order-exception-audit:down`、`db:order-exceptions:down`、`db:password-reset:down`（回滾 `003` 前須先將狀態 5–7 的訂單處理回 1–4）。
 - **簽收／異常照片儲存（選用）**：於 `.env` 設定 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 與私有 Bucket 名稱 `ORDER_PHOTOS_BUCKET=order-photos`（上限 2 MB、限 JPEG/PNG/WebP），後端會以同源 API 代理串流圖片而不外洩專案網址。
 - **反向代理部署**：預設監聽 `HOST=127.0.0.1`、`COOKIE_SECURE=false`；上線於反向代理後方時請設定 `HOST`、`COOKIE_SECURE=true` 與 `TRUST_PROXY`。
 
@@ -92,8 +94,9 @@ npm start
 
 - 包裹尺寸以 `cm` 輸入與顯示（最多 3 位小數）、以 `mm` 儲存（整數換算避免浮點誤差），重量範圍 `0.01–999.99 kg`。
 - 7 天退件視窗以資料庫 `now()` 與 `COALESCE(delivered_at, up_date, cdate)` 計算；文字長度上限皆以 Unicode code point 計數（對齊 PostgreSQL `char_length()`）。
-- 訂單詳情對不同角色嚴格分級：Customer 不會收到內部處理人 `exceptionBy` / `actorUid` / `uploadedBy`；Driver 僅能看到地址、客戶姓氏及電話尾四位。
+- 訂單詳情對不同角色嚴格分級：Customer 不會收到內部處理人 `exceptionBy` / `actorUid` / `uploadedBy` / `recordedBy`；Driver 僅能看到地址、客戶姓氏及電話尾四位。
 - **簽收與異常照片（`lms2.order_photos`）**：送貨員確認送達或回報損壞、客戶申請退件時均可選填上傳舉證照片（前端自動以 `<canvas>` 將超過 1.5 MB 的大圖縮壓至 ≤ 1600px、≤ 2 MB）；後端驗證二進位 Magic Bytes 與角色權限，並透過同源端點代理串流至訂單詳情右側 `DELIVERY PROOF` 與放大燈箱。
+- **包裹物流追蹤（`lms2.track`）**：系統於建立、派單、開始配送、確認送達、回報損壞與確認退貨時自動原子寫入系統里程碑節點；僅該筆訂單的指派送貨員可於派送中（狀態 3）手動回報目前位置、選填 GPS 經緯度與備註（每單上限 50 筆）。管理員與客戶可於訂單詳情「物流追蹤」分頁唯讀檢視時間軸，點擊按鈕後才按需載入彈出式 Leaflet 地圖，同時標記包裹軌跡與收件終點位置。
 
 ---
 
@@ -123,7 +126,9 @@ npm start
 | `POST /api/admin/admins` | Admin | 二次驗證目前密碼後建立管理員帳戶（`A*`） |
 | `GET /api/orders` | 依角色 | 搜尋與分頁訂單列表（含角色統計數據） |
 | `POST /api/orders` | Admin | 交易建立地址、包裹與 `CREATE` 訂單 |
-| `GET /api/orders/:id` | Admin / Customer | 取得訂單詳情、`order_events` 歷程與 `photos` 清單 |
+| `GET /api/orders/:id` | Admin / Customer | 取得訂單詳情、`order_events` 歷程、`tracks` 物流軌跡與 `photos` 清單 |
+| `GET /api/orders/:id/destination` | Admin / Customer | 按需將訂單收件地址轉為經緯度供追蹤地圖顯示終點（限流保護） |
+| `POST /api/orders/:id/tracks` | Driver | 指派送貨員回報派送中訂單目前位置與選填經緯度／備註（限流保護） |
 | `POST /api/orders/:id/photos?kind=...` | 依角色 | 上傳簽收（`delivery`）／損壞（`damage`）／退件（`return`）照片（上限 2 MB、驗 Magic Bytes） |
 | `GET /api/orders/:id/photos/:photoId` | 依角色 | 依角色權限代理串流私有訂單照片（不外洩 Storage URL） |
 | `GET /api/orders/customers?q=...` | Admin | 查找客戶帳號 |
@@ -147,7 +152,7 @@ npm start
 public/
   pages/       login.html、register.html、forgot-password.html、reset-password.html、
                orders.html、routes.html、drivers.html、admins.html、profile.html、password.html
-  js/          各頁對應模組；shared/（api、workspace、drawers、password、photos）、orders/、routes/
+  js/          各頁對應模組；shared/（api、workspace、drawers、password、photos）、orders/（forms、view、tracking-map）、routes/
   css/         base.css、auth.css、workspace.css、drawers.css、orders.css、routes.css
 src/
   server.js            HTTP 啟動、環境／資料庫結構檢查與優雅關閉
@@ -156,14 +161,15 @@ src/
   password-reset.js    郵件重設密碼與 token 生命週期
   orders.js            訂單交易、派單併發鎖定、狀態機與異常審計
   order-photos.js      訂單照片權限、寫入防孤兒與代理讀取邏輯
-  order-routes.js      訂單與照片 API 路由與角色守衛
+  order-tracking.js    物流軌跡權限、自動節點寫入與送貨員位置回報邏輯
+  order-routes.js      訂單、照片與物流追蹤 API 路由與角色守衛
   order-validation.js  欄位限制、搜尋驗證、Unicode 計數與 cm/mm 換算
   storage.js           Supabase Storage REST 客戶端、Magic Bytes 驗證與測試記憶體儲存
   delivery-routes.js   送貨員配送路線規劃 API
   routing/             地理編碼、OSRM 路線矩陣與 Held–Karp 排序模組
   auth.js / db.js      scrypt 雜湊、SHA-256 token 摘要、PostgreSQL Pool 與 TLS
   rate-limit.js / mailer.js
-database/      schema.sql（lms2 十張表）與 migrations/（002–005 升降級 SQL）
+database/      schema.sql（lms2 十張表）與 migrations/（002–006 升降級 SQL）
 scripts/       setup.js、initialize.js、migrate-*.js
 tests/         單元與安全防洩漏測試；integration/orders.test.js（本機 PostgreSQL 整合測試）
 docs/assets/   README 品牌圖示
@@ -175,7 +181,7 @@ certs/         本機憑證目錄（已列入 .gitignore，絕不提交）
 ## 測試與檢查
 
 ```sh
-npm test                  # 執行 70 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
+npm test                  # 執行 74 項單元、RBAC、限流與機密防洩漏測試（不連接線上資料庫）
 npm run format:check      # 檢查 Prettier 程式碼格式
 ```
 
@@ -186,18 +192,28 @@ LMS_TEST_DATABASE_URL='postgresql://TEST_USER:TEST_PASSWORD@127.0.0.1:5432/lms_o
   node --test tests/integration/orders.test.js
 ```
 
-> 測試用本機 PostgreSQL 實例需具備建立 schema 權限，並預先建立 `anon` 與 `authenticated` 角色供建表 SQL 撤銷存取權限。測試涵蓋三角色隔離、併發派單上限、異常審計歷程、UID 隱私、管理員名單與二次密碼驗證，以及照片上傳與代理串流。
+> 測試用本機 PostgreSQL 實例需具備建立 schema 權限，並預先建立 `anon` 與 `authenticated` 角色供建表 SQL 撤銷存取權限。測試涵蓋三角色隔離、併發派單上限、異常審計歷程、UID 隱私、管理員名單與二次密碼驗證、照片上傳與代理串流，以及物流追蹤自動節點與送貨員位置回報權限。
 
 ### 目前未納入範圍
 
-- 管理員刪除／停用帳戶、角色權限變更、訂單取消／改派／修改、獨立地址簿管理及包裹即時位置追蹤。
+- 管理員刪除／停用帳戶、角色權限變更、訂單取消／改派／修改與獨立地址簿管理。
 
 ---
 
-## 地圖與第三方資料署名
+## 技術棧與第三方服務署名
 
-送貨員配送路線功能使用下列開源套件與資料服務：
+本專案使用下列開源技術、套件與資料服務：
 
-- 地圖渲染：[Leaflet](https://leafletjs.com/)（v1.9.4，本機載入）與 **Esri World Street Map** 圖磚（含 Esri 與資料提供者署名）
-- 地址定位：香港特別行政區政府 **DATA.GOV.HK 地址搜尋服務（ALS）** 及 [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
-- 路線計算：[OSRM](http://project-osrm.org/)（可透過 `ROUTING_OSRM_URL` 切換至自架服務）
+- **執行環境與後端**：[Node.js](https://nodejs.org/)（≥ 22，原生 ESM、`node:crypto`、`node:test`、`--env-file`）、[Express](https://expressjs.com/)（v5.1）
+- **資料庫與儲存**：[PostgreSQL](https://www.postgresql.org/)（[node-postgres / `pg`](https://node-postgres.com/)，`lms2` Schema + TLS）、[Supabase Storage](https://supabase.com/storage) REST API（選用，供私有訂單照片代理儲存）
+- **前端介面**：原生 HTML5 / CSS3 / ES Modules（無框架、零建置步驟）、`<dialog>`、`<canvas>` 圖片縮壓與瀏覽器 Geolocation API
+- **郵件與開發工具**：[Nodemailer](https://nodemailer.com/)（SMTP 密碼重設）、[Prettier](https://prettier.io/)（v3.6 程式碼格式化）、GitHub Actions（CI 自動化檢查）
+- **地圖渲染**：[Leaflet](https://leafletjs.com/)（v1.9.4，本機載入，BSD-2-Clause）與 **Esri World Street Map** 圖磚（含 Esri 與資料提供者署名）
+- **地址定位**：香港特別行政區政府 **DATA.GOV.HK 地址搜尋服務（ALS）** 及 [OpenStreetMap / Nominatim](https://www.openstreetmap.org/copyright)
+- **路線計算**：[OSRM](http://project-osrm.org/)（可透過 `ROUTING_OSRM_URL` 切換至自架服務）
+
+---
+
+## 開源授權（License）
+
+本專案採用 **[MIT License](./LICENSE)** 開源授權（Copyright © 2026 Friedrice3）。詳情請見 [LICENSE](./LICENSE)。
