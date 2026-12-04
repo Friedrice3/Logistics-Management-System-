@@ -85,13 +85,91 @@ function action(target, order, name, label, primary = false) {
   target.append(button);
 }
 
+export function detailActionsFor(order, role) {
+  const actions = [];
+  if (role === 1 && order.status === 4) {
+    actions.push({ name: 'return-request', label: '申請退件', primary: true });
+  }
+  if (role === 3) {
+    if (order.status === 1) {
+      actions.push({ name: 'assign', label: '指派送貨員', primary: true });
+    }
+    if ([5, 6].includes(order.status)) {
+      actions.push({ name: 'confirm-return', label: '確認完成退貨', primary: true });
+    }
+    if (order.status === 6) {
+      actions.push({ name: 'reject-return', label: '拒絕退件', danger: true });
+    }
+    if ([1, 2, 3].includes(order.status)) {
+      actions.push({ name: 'damage', label: '標記損壞退貨', danger: true });
+    }
+  }
+  return actions;
+}
+
+function renderDriverCards(orders) {
+  const fragment = document.createDocumentFragment();
+  for (const order of orders) {
+    const card = document.createElement('article');
+    card.className = 'driver-order-card';
+    card.dataset.orderId = order.id;
+
+    const head = document.createElement('div');
+    head.className = 'driver-order-card-head';
+    const idLabel = document.createElement('span');
+    idLabel.className = 'order-id';
+    idLabel.textContent = `#${order.id}`;
+    const badge = document.createElement('span');
+    badge.className = `status-label order-status order-status-${order.status}`;
+    badge.textContent = statusLabels[order.status];
+    head.append(idLabel, badge);
+
+    const body = document.createElement('div');
+    body.className = 'driver-order-card-body';
+    const address = document.createElement('p');
+    address.className = 'driver-order-address';
+    address.textContent = order.address;
+    const meta = document.createElement('p');
+    meta.className = 'driver-order-meta';
+    meta.textContent = `客戶姓氏：${order.customerFamilyName || '未提供'} · 電話尾四位：**** ${order.phoneLastFour || ''}`;
+    body.append(address, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'driver-order-card-actions';
+    if (order.status === 2) {
+      action(actions, order, 'start', '開始配送', true);
+      actions.lastElementChild.classList.add('driver-order-primary');
+    }
+    if (order.status === 3) {
+      action(actions, order, 'deliver', '確認送達', true);
+      actions.lastElementChild.classList.add('driver-order-primary');
+    }
+    if ([2, 3].includes(order.status)) {
+      action(actions, order, 'damage', '回報損壞');
+    } else {
+      const idle = document.createElement('span');
+      idle.className = 'driver-order-idle';
+      idle.textContent = '無待執行配送操作';
+      actions.append(idle);
+    }
+
+    card.append(head, body, actions);
+    fragment.append(card);
+  }
+  document.getElementById('driver-orders-grid').replaceChildren(fragment);
+  document.getElementById('order-table-body').replaceChildren();
+}
+
 export function renderOrders(orders, role) {
+  if (role === 2) {
+    renderDriverCards(orders);
+    return;
+  }
+  document.getElementById('driver-orders-grid').replaceChildren();
   const headings =
-    role === 2
-      ? ['訂單號', '收件地址', '客戶姓氏', '電話尾四位', '狀態', '操作']
-      : role === 3
-        ? ['訂單號', '客戶', '收件資料', '狀態', '送貨員', '操作']
-        : ['訂單號', '收件資料', '狀態', '送貨員', '操作'];
+    role === 3
+      ? ['訂單號', '客戶', '包裹與收件資料', '狀態', '送貨員', '操作']
+      : ['訂單號', '包裹與收件資料', '狀態', '送貨員', '操作'];
   document.getElementById('order-table-head').replaceChildren(
     ...headings.map((label) => {
       const th = document.createElement('th');
@@ -104,35 +182,46 @@ export function renderOrders(orders, role) {
   for (const order of orders) {
     const row = document.createElement('tr');
     row.dataset.orderId = order.id;
-    if (role !== 2) row.classList.add('is-clickable');
-    cell(row, order.id, 'order-id');
+    row.classList.add('is-clickable');
+    cell(row, `#${order.id}`, 'order-id');
     if (role === 3) subtext(cell(row, order.customerId), order.customerName);
-    if (role === 2) {
-      cell(row, order.address, 'order-address-cell');
-      cell(row, order.customerFamilyName);
-      cell(row, '**** ' + order.phoneLastFour, 'order-id');
-    } else {
-      subtext(cell(row, order.recipientName, 'order-address-cell'), order.address);
-    }
+    const recipient = cell(row, '', 'order-address-cell');
+    const packageName = document.createElement('strong');
+    packageName.className = 'order-package-name';
+    packageName.textContent = order.package?.name || '未提供包裹名稱';
+    recipient.append(packageName);
+    const details = [order.recipientName, order.address].filter(Boolean).join(' · ');
+    if (details) subtext(recipient, details);
     const badge = document.createElement('span');
     badge.className = `status-label order-status order-status-${order.status}`;
     badge.textContent = statusLabels[order.status];
-    cell(row, '').append(badge);
-    if (role !== 2) cell(row, driverLabel(order));
+    const statusCell = cell(row, '');
+    statusCell.append(badge);
+    if (role === 1 && order.status === 4 && order.withinReturnWindow === true) {
+      const hint = document.createElement('span');
+      hint.className = 'order-return-hint';
+      hint.textContent = '7 天內可無理由退件';
+      statusCell.append(hint);
+    }
+    cell(row, driverLabel(order));
     const actions = document.createElement('div');
     actions.className = 'order-actions';
-    if (role !== 2) action(actions, order, 'details', '查看詳情');
     if (role === 3 && order.status === 1) action(actions, order, 'assign', '指派送貨員', true);
-    if (role === 3 && [1, 2, 3].includes(order.status))
-      action(actions, order, 'damage', '標記損壞退貨');
     if (role === 3 && [5, 6].includes(order.status))
       action(actions, order, 'confirm-return', '確認完成退貨', true);
     if (role === 3 && order.status === 6) action(actions, order, 'reject-return', '拒絕退件');
-    if (role === 2 && order.status === 2) action(actions, order, 'start', '開始配送', true);
-    if (role === 2 && order.status === 3) action(actions, order, 'deliver', '確認送達', true);
-    if (role === 2 && [2, 3].includes(order.status)) action(actions, order, 'damage', '回報損壞');
+    if (role === 3 && [1, 2, 3].includes(order.status))
+      action(actions, order, 'damage', '標記損壞退貨');
     if (role === 1 && order.status === 4)
       action(actions, order, 'return-request', '申請退件', true);
+    const detailsButton = document.createElement('button');
+    detailsButton.type = 'button';
+    detailsButton.className = 'secondary order-details-trigger';
+    detailsButton.dataset.orderId = order.id;
+    detailsButton.dataset.action = 'details';
+    detailsButton.textContent = '詳情 ›';
+    detailsButton.setAttribute('aria-label', `查看詳情：訂單 ${order.id}`);
+    actions.append(detailsButton);
     cell(row, '').append(actions);
     for (const [index, td] of Array.from(row.children).entries())
       td.dataset.label = headings[index];
@@ -155,10 +244,29 @@ const eventActionLabels = {
 };
 
 let detailRevision = 0;
+let detailRole = null;
+let detailActionHandler = null;
 const detailsDialog = document.getElementById('order-details-dialog');
 detailsDialog.addEventListener('close', () => {
   detailRevision++;
 });
+
+function renderDetailActions(order) {
+  const actions = detailsDialog.querySelector('.order-modal-actions');
+  for (const button of actions.querySelectorAll('.order-detail-action')) button.remove();
+  const close = actions.querySelector('[data-close-order-dialog="order-details-dialog"]');
+  for (const entry of detailActionsFor(order, detailRole)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `order-detail-action ${entry.primary ? 'primary' : 'secondary'}`;
+    if (entry.danger) button.classList.add('order-action-danger');
+    button.textContent = entry.label;
+    button.dataset.detailAction = entry.name;
+    button.setAttribute('aria-label', `${entry.label}：訂單 ${order.id}`);
+    button.addEventListener('click', () => detailActionHandler?.(entry.name, order));
+    actions.insertBefore(button, close);
+  }
+}
 
 function historyMessage(message) {
   const item = document.createElement('li');
@@ -323,9 +431,12 @@ function renderOrderDetailsContent(order) {
   badge.className = `status-label order-status order-status-${order.status}`;
   badge.hidden = false;
   document.getElementById('order-photo-count').textContent = '0 張';
+  renderDetailActions(order);
 }
 
-export function showOrderDetails(order, { onError } = {}) {
+export function showOrderDetails(order, { onError, role, onAction } = {}) {
+  detailRole = role ?? null;
+  detailActionHandler = onAction ?? null;
   const revision = ++detailRevision;
   renderOrderDetailsContent(order);
   openDrawer(detailsDialog);

@@ -1,6 +1,15 @@
 import { request } from './shared/api.js';
-import { initWorkspace, redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
 import { openDrawer } from './shared/drawers.js';
+import { initPasswordFields } from './shared/password.js';
+import {
+  initWorkspace,
+  notify,
+  redirectToLogin,
+  setFormBusy,
+  showFeedback,
+} from './shared/workspace.js';
+
+initPasswordFields();
 
 const panel = document.getElementById('admins-panel');
 const actions = document.getElementById('admin-actions');
@@ -17,8 +26,8 @@ const detailsDialog = document.getElementById('admin-details-dialog');
 const form = document.getElementById('admin-create-form');
 const submit = document.getElementById('admin-create-submit');
 const formFeedback = document.getElementById('admin-create-feedback');
-const newPasswordInput = document.getElementById('admin-password');
 const confirmation = document.getElementById('admin-confirm-password');
+const currentPasswordInput = document.getElementById('admin-current-password');
 const createCloseButtons = document.querySelectorAll('[data-close-dialog="admin-create-dialog"]');
 let isAdmin = false;
 let currentUserId = '';
@@ -124,7 +133,6 @@ async function loadAdmins() {
 openCreate.addEventListener('click', () => {
   if (!isAdmin) return;
   form.reset();
-  confirmation.setCustomValidity('');
   showFeedback(formFeedback, '');
   openDrawer(createDialog);
   document.getElementById('admin-username').focus();
@@ -168,35 +176,43 @@ tableBody.addEventListener('click', (event) => {
   openDrawer(detailsDialog);
 });
 
-for (const input of [newPasswordInput, confirmation]) {
-  input.addEventListener('input', () => confirmation.setCustomValidity(''));
-}
-
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (submit.disabled || !isAdmin) return;
   const data = Object.fromEntries(new FormData(form));
   if (data.password !== data.confirmPassword) {
-    confirmation.setCustomValidity('兩次輸入的初始密碼不一致。');
-    confirmation.reportValidity();
+    showFeedback(formFeedback, '兩次輸入的初始密碼不一致。');
+    confirmation.focus();
     return;
   }
   delete data.confirmPassword;
   showFeedback(formFeedback, '');
   setFormBusy(form, submit, true, '建立管理員帳戶', '建立中…');
   for (const button of createCloseButtons) button.disabled = true;
+  let refocusCurrentPassword = false;
   try {
     const { user } = await request('/api/admin/admins', { method: 'POST', body: data });
     form.reset();
     createDialog.close();
-    showFeedback(listFeedback, `已建立管理員「${user.name}」（${user.id}）。`, true);
+    showFeedback(listFeedback, '');
+    notify(`已建立管理員「${user.name}」（${user.id}）。`);
     await loadAdmins();
   } catch (error) {
-    if (error.status === 401) redirectToLogin({ message: error.message });
-    else showFeedback(formFeedback, error.message);
+    if (error.status === 401) {
+      redirectToLogin({ message: error.message });
+    } else {
+      if (error.status === 403) {
+        currentPasswordInput.value = '';
+        refocusCurrentPassword = true;
+      }
+      showFeedback(formFeedback, error.message);
+    }
   } finally {
     setFormBusy(form, submit, false, '建立管理員帳戶', '建立中…');
     for (const button of createCloseButtons) button.disabled = false;
+    if (refocusCurrentPassword && createDialog.open) {
+      currentPasswordInput.focus();
+    }
   }
 });
 

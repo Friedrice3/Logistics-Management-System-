@@ -1,5 +1,8 @@
 import { request } from './shared/api.js';
+import { initPasswordFields } from './shared/password.js';
 import { initWorkspace, redirectToLogin, setFormBusy, showFeedback } from './shared/workspace.js';
+
+initPasswordFields();
 
 const form = document.getElementById('password-form');
 const submit = document.getElementById('password-submit');

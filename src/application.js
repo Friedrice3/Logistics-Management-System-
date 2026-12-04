@@ -90,6 +90,8 @@ function adminReauthLimiter(now, maxEntries) {
     now,
     message: '密碼驗證失敗次數過多，請稍後再試。',
     shouldCount: (status) => status === 403,
+    // Scope re-authentication failures per Admin so one NAT address cannot lock out others.
+    keyGenerator: (request) => `${request.user.uid}:${request.ip}`,
   });
 }
 
@@ -297,6 +299,8 @@ export function createApp({
       requireUser,
       planner: deliveryPlanner,
       geocoder: locationGeocoder,
+      now,
+      maxEntries: rateLimitMaxEntries,
     }),
   );
 

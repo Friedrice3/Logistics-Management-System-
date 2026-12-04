@@ -1,5 +1,11 @@
 import { request } from './shared/api.js';
-import { initWorkspace, redirectToLogin, roleDetails, showFeedback } from './shared/workspace.js';
+import {
+  initWorkspace,
+  notify,
+  redirectToLogin,
+  roleDetails,
+  showFeedback,
+} from './shared/workspace.js';
 import { initOrderForms } from './orders/forms.js';
 import {
   renderOrders,
@@ -14,6 +20,15 @@ const feedback = get('order-feedback');
 const field = get('order-search-field');
 const queryInput = get('order-search-query');
 const statusInput = get('order-search-status');
+const statusTabs = get('order-status-tabs');
+const totalPill = get('order-total-pill');
+const driverOrdersGrid = get('driver-orders-grid');
+const emptyAction = get('orders-empty-action');
+const deliverDialog = get('order-deliver-dialog');
+const deliverForm = get('order-deliver-form');
+const deliverFeedback = get('order-deliver-feedback');
+const deliverConfirm = get('order-deliver-confirm');
+const deliverCancel = get('order-deliver-cancel');
 let currentUser;
 let revision = 0;
 let loading = false;
@@ -21,6 +36,8 @@ let search = { field: 'orderId', q: '' };
 let page = 1;
 let lastPage = 1;
 let ordersById = new Map();
+let deliverOrder = null;
+let deliverBusy = false;
 
 function onError(error, element = feedback) {
   if (error.status === 401) redirectToLogin({ message: error.message });
@@ -47,20 +64,29 @@ async function loadOrders() {
     renderExceptionCounts(data.exceptionCounts);
     page = data.page;
     lastPage = Math.max(1, Math.ceil(data.total / data.pageSize));
-    get('orders-table-wrap').hidden = data.orders.length === 0;
-    get('orders-empty').hidden = data.orders.length !== 0;
-    get('orders-empty-description').textContent = search.q
-      ? '請修改搜尋條件或清除搜尋。'
+    const hasOrders = data.orders.length > 0;
+    const isDriver = currentUser.role === 2;
+    get('orders-table-wrap').hidden = !hasOrders || isDriver;
+    driverOrdersGrid.hidden = !hasOrders || !isDriver;
+    get('orders-empty').hidden = hasOrders;
+    totalPill.textContent = `共 ${data.total} 張`;
+    totalPill.hidden = false;
+    const filtered = Boolean(search.q);
+    get('orders-empty-heading').textContent = filtered ? '沒有符合的訂單' : '還沒有訂單';
+    get('orders-empty-description').textContent = filtered
+      ? '請修改搜尋條件或清除篩選。'
       : currentUser.role === 3
         ? '按「新增訂單」建立第一張訂單。'
         : currentUser.role === 2
           ? '獲指派的訂單會顯示在這裡。'
           : '屬於你的訂單會顯示在這裡。';
+    updateEmptyState();
     get('order-count').textContent = `共 ${data.total} 張訂單`;
     get('order-page').textContent = `${page} / ${lastPage}`;
     get('order-pagination').hidden = false;
   } catch (error) {
     if (requestRevision === revision) {
+      totalPill.hidden = true;
       renderDriverCounts();
       renderExceptionCounts();
       onError(error);
@@ -85,7 +111,8 @@ const forms = initOrderForms({
     // Only a newly created order resets the filter; processing an exception
     // keeps the Admin on the same status page for the next item.
     if (resetSearch) clearSearch();
-    showFeedback(feedback, message, true);
+    showFeedback(feedback, '');
+    notify(message);
     await loadOrders();
   },
 });
@@ -107,6 +134,15 @@ function updateSearchInput() {
   queryInput.placeholder =
     { orderId: '輸入完整訂單號', customerId: '例如 C1', driverId: '例如 S1' }[field.value] || '';
 }
+function updateStatusTabs() {
+  const activeStatus = search.field === 'status' ? search.q : '';
+  for (const tab of statusTabs.querySelectorAll('[data-status-filter]')) {
+    const active = tab.dataset.statusFilter === activeStatus;
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-pressed', String(active));
+  }
+}
+
 function updateExceptionCardSelection() {
   const activeStatus = search.field === 'status' ? search.q : '';
   for (const button of document.querySelectorAll(
@@ -116,6 +152,15 @@ function updateExceptionCardSelection() {
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  updateStatusTabs();
+}
+
+function updateEmptyState() {
+  const filtered = Boolean(search.q);
+  const canCreate = currentUser?.role === 3;
+  emptyAction.hidden = !filtered && !canCreate;
+  emptyAction.textContent = filtered ? '清除篩選條件' : '新增第一張訂單';
+  emptyAction.dataset.emptyAction = filtered ? 'clear' : 'create';
 }
 
 function updateStatusOptions(role) {
@@ -162,6 +207,32 @@ get('order-search-clear').addEventListener('click', () => {
   showFeedback(feedback, '');
   loadOrders();
 });
+statusTabs.addEventListener('click', (event) => {
+  const tab = event.target.closest('button[data-status-filter]');
+  if (!tab) return;
+  const targetStatus = tab.dataset.statusFilter;
+  if (!targetStatus) {
+    clearSearch();
+  } else {
+    field.value = 'status';
+    statusInput.value = targetStatus;
+    updateSearchInput();
+    search = { field: 'status', q: targetStatus };
+    page = 1;
+    updateExceptionCardSelection();
+  }
+  showFeedback(feedback, '');
+  loadOrders();
+});
+emptyAction.addEventListener('click', () => {
+  if (emptyAction.dataset.emptyAction === 'create') {
+    get('order-open-create').click();
+    return;
+  }
+  clearSearch();
+  showFeedback(feedback, '');
+  loadOrders();
+});
 get('admin-exception-counts').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-exception-status]');
   if (!button || currentUser?.role !== 3) return;
@@ -196,14 +267,31 @@ get('orders-next').addEventListener('click', () => {
   }
 });
 
-get('order-table-body').addEventListener('click', async (event) => {
+function openDetails(order) {
+  showOrderDetails(order, {
+    onError,
+    role: currentUser.role,
+    onAction: runDetailAction,
+  });
+}
+
+function runDetailAction(action, order) {
+  get('order-details-dialog').close();
+  if (action === 'assign') return forms.showAssign(order);
+  if (action === 'damage') return forms.showDamage(order);
+  if (action === 'return-request') return forms.showReturn(order);
+  if (action === 'confirm-return') return forms.showResolution(order, 'confirm_return');
+  if (action === 'reject-return') return forms.showResolution(order, 'reject_return');
+}
+
+async function handleOrderListClick(event) {
   const button = event.target.closest('button[data-action]');
   if (!button) {
     // Clicking anywhere else on a row is a shortcut for the details action.
     const row = event.target.closest('tr[data-order-id]');
     if (row && currentUser.role !== 2) {
       const order = ordersById.get(row.dataset.orderId);
-      if (order) showOrderDetails(order, { onError });
+      if (order) openDetails(order);
     }
     return;
   }
@@ -211,7 +299,7 @@ get('order-table-body').addEventListener('click', async (event) => {
   const order = ordersById.get(button.dataset.orderId);
   if (!order) return;
   const action = button.dataset.action;
-  if (action === 'details' && currentUser.role !== 2) return showOrderDetails(order, { onError });
+  if (action === 'details' && currentUser.role !== 2) return openDetails(order);
   if (action === 'assign' && currentUser.role === 3) return forms.showAssign(order);
   if (action === 'damage' && [2, 3].includes(currentUser.role)) return forms.showDamage(order);
   if (action === 'return-request' && currentUser.role === 1) return forms.showReturn(order);
@@ -223,17 +311,14 @@ get('order-table-body').addEventListener('click', async (event) => {
     );
   }
   if (currentUser.role !== 2 || !['start', 'deliver'].includes(action)) return;
+  if (action === 'deliver') return openDeliverConfirmation(order);
   button.disabled = true;
   const label = button.textContent;
   button.textContent = '更新中…';
   showFeedback(feedback, '');
   try {
-    await request(`/api/orders/${order.id}/${action}`, { method: 'POST', body: {} });
-    showFeedback(
-      feedback,
-      `訂單 ${order.id} ${action === 'start' ? '已開始配送' : '已確認送達'}。`,
-      true,
-    );
+    await request(`/api/orders/${order.id}/start`, { method: 'POST', body: {} });
+    notify(`訂單 #${order.id} 已開始配送。`);
     await loadOrders();
   } catch (error) {
     onError(error);
@@ -241,6 +326,61 @@ get('order-table-body').addEventListener('click', async (event) => {
   } finally {
     button.disabled = false;
     button.textContent = label;
+  }
+}
+
+get('order-table-body').addEventListener('click', handleOrderListClick);
+driverOrdersGrid.addEventListener('click', handleOrderListClick);
+
+function openDeliverConfirmation(order) {
+  deliverOrder = order;
+  get('order-deliver-id').textContent = `#${order.id}`;
+  get('order-deliver-address').textContent = order.address;
+  showFeedback(deliverFeedback, '');
+  document.documentElement.classList.add('drawer-open');
+  deliverDialog.showModal();
+  deliverConfirm.focus();
+}
+
+deliverDialog.addEventListener('cancel', (event) => {
+  if (deliverBusy) event.preventDefault();
+});
+deliverDialog.addEventListener('close', () => {
+  if (!document.querySelector('dialog.drawer[open]')) {
+    document.documentElement.classList.remove('drawer-open');
+  }
+  if (!deliverBusy) deliverOrder = null;
+});
+deliverCancel.addEventListener('click', () => deliverDialog.close());
+deliverForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (deliverBusy || !deliverOrder) return;
+  const order = deliverOrder;
+  deliverBusy = true;
+  deliverForm.setAttribute('aria-busy', 'true');
+  deliverConfirm.disabled = true;
+  deliverCancel.disabled = true;
+  deliverConfirm.textContent = '更新中…';
+  showFeedback(deliverFeedback, '');
+  try {
+    await request(`/api/orders/${order.id}/deliver`, { method: 'POST', body: {} });
+    deliverDialog.close();
+    notify(`訂單 ${order.id} 已確認送達。`);
+    await loadOrders();
+  } catch (error) {
+    if (error.status === 401) {
+      onError(error);
+    } else {
+      showFeedback(deliverFeedback, error.message);
+      if (error.status === 409 || error.status === 404) await loadOrders();
+    }
+  } finally {
+    deliverBusy = false;
+    deliverForm.setAttribute('aria-busy', 'false');
+    deliverConfirm.disabled = false;
+    deliverCancel.disabled = false;
+    deliverConfirm.textContent = '確認已送達';
+    if (!deliverDialog.open) deliverOrder = null;
   }
 });
 
@@ -258,6 +398,9 @@ await initWorkspace('orders', {
     get('orders-plan-route').hidden = user.role !== 2;
     get('admin-exception-counts').hidden = user.role !== 3;
     updateStatusOptions(user.role);
+    for (const tab of statusTabs.querySelectorAll('[data-status-filter]')) {
+      tab.hidden = user.role === 2 && tab.dataset.statusFilter === '1';
+    }
     get('page-description').textContent = roleDetails[user.role].description;
     get('orders').hidden = false;
     if (changed) {
@@ -282,7 +425,9 @@ await initWorkspace('orders', {
         }),
       );
       clearSearch();
+      totalPill.hidden = true;
       get('orders-table-wrap').hidden = true;
+      driverOrdersGrid.hidden = true;
       get('orders-empty').hidden = true;
       get('order-pagination').hidden = true;
       ordersById.clear();

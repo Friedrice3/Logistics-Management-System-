@@ -24,6 +24,8 @@ export function initOrderForms({ onSaved, onError, onStale }) {
   const assignForm = get('order-assign-form');
   const assignSubmit = get('order-assign-submit');
   const assignFeedback = get('order-assign-feedback');
+  const driverList = get('order-driver-list');
+  const driverStatus = get('order-driver-status');
   const exception = get('order-exception-dialog');
   const exceptionForm = get('order-exception-form');
   const exceptionSubmit = get('order-exception-submit');
@@ -47,6 +49,7 @@ export function initOrderForms({ onSaved, onError, onStale }) {
   let addressReady = false;
   let assignId = null;
   let assignRevision = 0;
+  let assignDrivers = new Map();
   let createBusy = false;
   let assignBusy = false;
   let exceptionMode = null;
@@ -55,6 +58,38 @@ export function initOrderForms({ onSaved, onError, onStale }) {
   let exceptionMinLength = 0;
   let exceptionSubmitLabel = '確認';
   let exceptionBusy = false;
+
+  const packagePresets = {
+    small: { weight: '0.5', length: '15', width: '10', height: '8' },
+    medium: { weight: '2', length: '30', width: '25', height: '15' },
+    large: { weight: '5', length: '50', width: '40', height: '30' },
+  };
+  const presetButtons = document.querySelectorAll('[data-package-preset]');
+  function clearPresetSelection() {
+    for (const button of presetButtons) {
+      button.classList.remove('is-active');
+      button.setAttribute('aria-pressed', 'false');
+    }
+  }
+  for (const button of presetButtons) {
+    button.addEventListener('click', () => {
+      const preset = packagePresets[button.dataset.packagePreset];
+      if (!preset) return;
+      get('order-weight').value = preset.weight;
+      get('order-length').value = preset.length;
+      get('order-width').value = preset.width;
+      get('order-height').value = preset.height;
+      for (const item of presetButtons) {
+        const active = item === button;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-pressed', String(active));
+      }
+    });
+  }
+  for (const id of ['order-weight', 'order-length', 'order-width', 'order-height']) {
+    get(id).addEventListener('input', clearPresetSelection);
+  }
+  form.addEventListener('reset', clearPresetSelection);
 
   function setCloseBusy(dialog, busy) {
     for (const button of document.querySelectorAll(`[data-close-order-dialog="${dialog.id}"]`))
@@ -243,10 +278,28 @@ export function initOrderForms({ onSaved, onError, onStale }) {
     }
   });
 
+  function syncDriverCardSelection() {
+    for (const card of driverList.querySelectorAll('.driver-pick-card')) {
+      const radio = card.querySelector('input[type="radio"]');
+      card.classList.toggle('is-selected', Boolean(radio?.checked));
+    }
+  }
+  driverList.addEventListener('change', syncDriverCardSelection);
+
   assignForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!allowed || assignBusy || assignSubmit.disabled) return;
-    const driverId = get('order-driver').value;
+    const picked = assignForm.querySelector('input[name="driverId"]:checked');
+    const driverId = picked?.value || '';
+    if (!driverId) {
+      showFeedback(assignFeedback, '請選擇可用送貨員。');
+      return;
+    }
+    const driver = assignDrivers.get(driverId);
+    const driverName = driver
+      ? [driver.familyName, driver.givenName].filter(Boolean).join(' ')
+      : '';
+    const assignedTarget = driverName ? `${driverName} (${driverId})` : driverId;
     assignBusy = true;
     setFormBusy(assignForm, assignSubmit, true, '確認指派', '指派中…');
     setCloseBusy(assign, true);
@@ -254,7 +307,7 @@ export function initOrderForms({ onSaved, onError, onStale }) {
     try {
       await request(`/api/orders/${assignId}/assign`, { method: 'POST', body: { driverId } });
       assign.close();
-      await onSaved(`已將訂單 ${assignId} 指派給 ${driverId}。`);
+      await onSaved(`已將訂單 #${assignId} 指派給 ${assignedTarget}。`);
     } catch (error) {
       onError(error, assignFeedback);
       if ((error.status === 409 || error.status === 404) && onStale) await onStale();
@@ -411,27 +464,69 @@ export function initOrderForms({ onSaved, onError, onStale }) {
       if (!allowed) return;
       assignId = order.id;
       const revision = ++assignRevision;
+      assignDrivers.clear();
       showFeedback(assignFeedback, '');
-      get('order-assign-summary').textContent = `訂單 ${order.id} · ${order.address}`;
-      get('order-driver').replaceChildren(option('', '正在載入…'));
+      const summaryParts = [`訂單 #${order.id}`];
+      if (order.package?.name) summaryParts.push(order.package.name);
+      summaryParts.push(order.address);
+      get('order-assign-summary').textContent = summaryParts.join(' · ');
+      driverStatus.textContent = '正在載入可用送貨員…';
+      driverList.replaceChildren();
       assignSubmit.disabled = true;
       openDrawer(assign);
       try {
         const { drivers } = await request('/api/orders/available-drivers');
         if (revision !== assignRevision || !assign.open) return;
-        get('order-driver').replaceChildren(
-          option('', drivers.length ? '請選擇送貨員' : '暫時沒有可用送貨員'),
-          ...drivers.map((driver) =>
-            option(
-              driver.id,
-              `${driver.id} · ${[driver.familyName, driver.givenName].filter(Boolean).join(' ')} · ${deliveryLabels[driver.deliveryWay]} · ${driver.activeOrderCount} / ${driver.orderLimit}`,
-            ),
-          ),
-        );
-        assignSubmit.disabled = drivers.length === 0;
-        get('order-driver').focus();
+        assignDrivers = new Map(drivers.map((driver) => [driver.id, driver]));
+        if (!drivers.length) {
+          driverStatus.textContent = '暫時沒有可用送貨員（可能均已達接單上限）。';
+          driverList.replaceChildren();
+          assignSubmit.disabled = true;
+          return;
+        }
+        driverStatus.textContent = '選擇目前有空餘名額的送貨員：';
+        const fragment = document.createDocumentFragment();
+        drivers.forEach((driver, index) => {
+          const card = document.createElement('label');
+          card.className = 'driver-pick-card';
+
+          const main = document.createElement('span');
+          main.className = 'driver-pick-main';
+
+          const radio = document.createElement('input');
+          radio.type = 'radio';
+          radio.name = 'driverId';
+          radio.value = driver.id;
+          radio.required = true;
+          if (index === 0) radio.checked = true;
+
+          const info = document.createElement('span');
+          info.className = 'driver-pick-info';
+          const name = [driver.familyName, driver.givenName].filter(Boolean).join(' ');
+          const title = document.createElement('strong');
+          title.textContent = name ? `${name} (${driver.id})` : driver.id;
+          const way = document.createElement('span');
+          way.className = 'driver-pick-way';
+          way.textContent = deliveryLabels[driver.deliveryWay] || '送貨員';
+          info.append(title, way);
+          main.append(radio, info);
+
+          const capacity = document.createElement('span');
+          capacity.className = 'driver-pick-capacity';
+          capacity.textContent = `${driver.activeOrderCount} / ${driver.orderLimit}`;
+
+          card.append(main, capacity);
+          fragment.append(card);
+        });
+        driverList.replaceChildren(fragment);
+        syncDriverCardSelection();
+        assignSubmit.disabled = false;
+        driverList.querySelector('input[type="radio"]')?.focus();
       } catch (error) {
-        if (revision === assignRevision) onError(error, assignFeedback);
+        if (revision === assignRevision) {
+          driverStatus.textContent = '無法載入送貨員名單。';
+          onError(error, assignFeedback);
+        }
       }
     },
     showDamage(order) {

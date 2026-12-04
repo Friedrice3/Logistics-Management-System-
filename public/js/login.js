@@ -1,10 +1,12 @@
 import { request } from './shared/api.js';
+import { initPasswordFields } from './shared/password.js';
 import { cacheWorkspaceUser, clearWorkspaceCache, showFeedback } from './shared/workspace.js';
+
+initPasswordFields();
 
 const form = document.getElementById('login-form');
 const username = document.getElementById('account');
 const password = document.getElementById('password');
-const toggle = document.getElementById('toggle-password');
 const feedback = document.getElementById('login-error');
 const submit = document.getElementById('login-submit');
 const label = document.getElementById('login-submit-label');
@@ -63,13 +65,6 @@ form.addEventListener('submit', async (event) => {
   } finally {
     setBusy(false);
   }
-});
-
-toggle.addEventListener('click', () => {
-  const visible = password.type === 'password';
-  password.type = visible ? 'text' : 'password';
-  toggle.textContent = visible ? '隱藏' : '顯示';
-  toggle.setAttribute('aria-pressed', String(visible));
 });
 
 // Do not block the form or interrupt a login already in progress.

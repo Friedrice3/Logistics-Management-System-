@@ -1,4 +1,5 @@
 import { request } from './shared/api.js';
+import { initPasswordFields } from './shared/password.js';
 import {
   cacheWorkspaceUser,
   clearWorkspaceCache,
@@ -6,6 +7,8 @@ import {
   setFormBusy,
   showFeedback,
 } from './shared/workspace.js';
+
+initPasswordFields();
 
 const form = document.getElementById('register-form');
 const submit = document.getElementById('register-submit');

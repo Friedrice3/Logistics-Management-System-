@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 單元測試與格式檢查
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取出程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安裝依賴
+        run: npm ci
+
+      - name: 執行單元測試
+        run: npm test
+
+      - name: 檢查程式碼格式
+        run: npm run format:check
+
+  integration:
+    name: PostgreSQL 整合測試
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: 取出程式碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安裝依賴
+        run: npm ci
+
+      - name: 建立本機測試角色與資料庫
+        run: |
+          docker exec -i "${{ job.services.postgres.id }}" psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE DATABASE lms_orders_test_ci;
+          SQL
+
+      - name: 執行 PostgreSQL 整合測試
+        env:
+          LMS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/lms_orders_test_ci
+        run: node --test tests/integration/orders.test.js

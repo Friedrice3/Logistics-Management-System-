@@ -122,31 +122,54 @@
                 </div>
                 <div class="field">
                   <label for="driver-password">初始密碼</label>
-                  <input
-                    id="driver-password"
-                    name="password"
-                    type="password"
-                    autocomplete="new-password"
-                    minlength="12"
-                    maxlength="256"
-                    required
-                    aria-describedby="driver-password-help"
-                  />
+                  <div class="password-field" data-password-label="初始密碼">
+                    <input
+                      id="driver-password"
+                      name="password"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="12"
+                      maxlength="256"
+                      required
+                      aria-describedby="driver-password-help driver-password-hint"
+                      data-password-hint="driver-password-hint"
+                    />
+                    <button type="button" aria-pressed="false" aria-label="顯示初始密碼">
+                      顯示
+                    </button>
+                  </div>
                   <small id="driver-password-help" class="field-help"
                     >初始密碼須為 12 至 256 字元。</small
                   >
+                  <small
+                    id="driver-password-hint"
+                    class="field-help password-length-hint"
+                    aria-live="polite"
+                  ></small>
                 </div>
                 <div class="field">
                   <label for="driver-confirm-password">確認初始密碼</label>
-                  <input
-                    id="driver-confirm-password"
-                    name="confirmPassword"
-                    type="password"
-                    autocomplete="new-password"
-                    minlength="12"
-                    maxlength="256"
-                    required
-                  />
+                  <div class="password-field" data-password-label="確認初始密碼">
+                    <input
+                      id="driver-confirm-password"
+                      name="confirmPassword"
+                      type="password"
+                      autocomplete="new-password"
+                      minlength="12"
+                      maxlength="256"
+                      required
+                      aria-describedby="driver-confirm-hint"
+                      data-password-hint="driver-confirm-hint"
+                    />
+                    <button type="button" aria-pressed="false" aria-label="顯示確認初始密碼">
+                      顯示
+                    </button>
+                  </div>
+                  <small
+                    id="driver-confirm-hint"
+                    class="field-help password-length-hint"
+                    aria-live="polite"
+                  ></small>
                 </div>
                 <div class="field full-width">
                   <label for="driver-delivery-way">派件方式</label>

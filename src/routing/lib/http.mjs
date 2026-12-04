@@ -48,6 +48,7 @@ export async function fetchJson(
         });
         if (response.status === 429 || response.status >= 500) {
           lastError = error;
+          if (attempt === retries) break;
           await sleep(retryDelayMs * 2 ** attempt);
           continue;
         }
