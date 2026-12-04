@@ -17,7 +17,6 @@ const detailsDialog = document.getElementById('admin-details-dialog');
 const form = document.getElementById('admin-create-form');
 const submit = document.getElementById('admin-create-submit');
 const formFeedback = document.getElementById('admin-create-feedback');
-const newPasswordInput = document.getElementById('admin-password');
 const confirmation = document.getElementById('admin-confirm-password');
 const currentPasswordInput = document.getElementById('admin-current-password');
 const createCloseButtons = document.querySelectorAll('[data-close-dialog="admin-create-dialog"]');
@@ -125,7 +124,6 @@ async function loadAdmins() {
 openCreate.addEventListener('click', () => {
   if (!isAdmin) return;
   form.reset();
-  confirmation.setCustomValidity('');
   showFeedback(formFeedback, '');
   openDrawer(createDialog);
   document.getElementById('admin-username').focus();
@@ -168,10 +166,6 @@ tableBody.addEventListener('click', (event) => {
   }
   openDrawer(detailsDialog);
 });
-
-for (const input of [newPasswordInput, confirmation]) {
-  input.addEventListener('input', () => confirmation.setCustomValidity(''));
-}
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();

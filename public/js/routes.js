@@ -129,6 +129,7 @@ get('order-selection').addEventListener('click', (event) => {
   const button = event.target.closest('[data-location-id]');
   if (!button) return;
   const order = state.orders.find((order) => order.id === button.dataset.locationId);
+  if (!order) return;
   picker.open({ key: order.id, address: order.address, point: state.locations[order.id] });
 });
 get('select-all').addEventListener('click', () => {
@@ -152,6 +153,7 @@ get('route-itinerary').addEventListener('click', (event) => {
   const adjust = event.target.closest('[data-location-id]');
   if (adjust && !state.busy) {
     const order = state.planOrders.find((order) => order.id === adjust.dataset.locationId);
+    if (!order) return;
     const point = state.plan.sequence.find((point) => point.referenceId === order.id);
     picker.open({ key: order.id, address: order.address, point });
     return;
@@ -213,6 +215,7 @@ get('route-action').addEventListener('click', async () => {
     render();
     return;
   }
+  let reloadOrders = false;
   state.busy = true;
   render();
   try {
@@ -224,11 +227,15 @@ get('route-action').addEventListener('click', async () => {
     redraw(false);
   } catch (error) {
     onError(error);
-    if ([404, 409].includes(error.status)) invalidate();
+    if ([404, 409].includes(error.status)) {
+      invalidate();
+      reloadOrders = true;
+    }
   } finally {
     state.busy = false;
     render();
   }
+  if (reloadOrders) await loadOrders();
 });
 window.addEventListener('focus', () => {
   if (state.user?.role === 2 && !document.querySelector('dialog[open]')) loadOrders();

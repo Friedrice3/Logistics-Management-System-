@@ -117,7 +117,6 @@ async function loadDrivers() {
 openCreate.addEventListener('click', () => {
   if (!isAdmin) return;
   form.reset();
-  confirmation.setCustomValidity('');
   showFeedback(formFeedback, '');
   openDrawer(createDialog);
   document.getElementById('driver-username').focus();
@@ -164,17 +163,13 @@ tableBody.addEventListener('click', (event) => {
   openDrawer(detailsDialog);
 });
 
-for (const input of form.querySelectorAll('input[type="password"]')) {
-  input.addEventListener('input', () => confirmation.setCustomValidity(''));
-}
-
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (submit.disabled || !isAdmin) return;
   const data = Object.fromEntries(new FormData(form));
   if (data.password !== data.confirmPassword) {
-    confirmation.setCustomValidity('兩次輸入的初始密碼不一致。');
-    confirmation.reportValidity();
+    showFeedback(formFeedback, '兩次輸入的初始密碼不一致。');
+    confirmation.focus();
     return;
   }
   delete data.confirmPassword;

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/application.js';
+import { resolveOsrmBaseUrl } from '../src/routing/config.mjs';
+import { HttpError, fetchJson } from '../src/routing/lib/http.mjs';
 import { optimizeStopOrder } from '../src/routing/lib/optimize.mjs';
 
 async function setup(t, { role = 2, planner, geocoder, now, rateLimitMaxEntries } = {}) {
@@ -175,6 +177,44 @@ test('provider errors keep connection details private and do not change orders',
   assert.equal(result.status, 502);
   assert.equal(JSON.stringify(result.data).includes('private-provider'), false);
   assert.equal(database.rows.length, 1);
+});
+test('OSRM base URL resolves valid http(s) values and rejects unsafe overrides', () => {
+  assert.equal(resolveOsrmBaseUrl(), 'https://router.project-osrm.org');
+  assert.equal(
+    resolveOsrmBaseUrl('https://router.example.invalid///'),
+    'https://router.example.invalid',
+  );
+  assert.equal(resolveOsrmBaseUrl('http://127.0.0.1:5000/osrm/'), 'http://127.0.0.1:5000/osrm');
+  assert.throws(() => resolveOsrmBaseUrl('not a url'), /有效的 URL/);
+  assert.throws(() => resolveOsrmBaseUrl('file:///tmp/osrm'), /http 或 https/);
+  assert.throws(() => resolveOsrmBaseUrl('https://user:pass@example.invalid'), /帳號或密碼/);
+});
+test('fetchJson does not schedule a retry delay after the final 503 or 429 attempt', async (t) => {
+  const delays = [];
+  const realSetTimeout = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+    delays.push(delay);
+    return realSetTimeout(callback, delay, ...args);
+  });
+
+  let status = 503;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return new Response('unavailable', { status });
+  });
+
+  for (const code of [503, 429]) {
+    status = code;
+    calls = 0;
+    delays.length = 0;
+    await assert.rejects(
+      fetchJson('https://routing.example.invalid/test', { retries: 0, retryDelayMs: 1234 }),
+      (error) => error instanceof HttpError && error.status === code,
+    );
+    assert.equal(calls, 1);
+    assert.equal(delays.includes(1234), false);
+  }
 });
 test('open-route optimization chooses the best final delivery without charging a return leg', () => {
   // Start -> B -> A costs 3; Start -> A -> B costs 11. Last column is a virtual end.
