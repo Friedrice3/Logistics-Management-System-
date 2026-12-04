@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import {
   listOrders,
   getOrderDetails,
@@ -12,10 +12,33 @@ import {
   requestOrderReturn,
   resolveOrderException,
 } from './orders.js';
+import { getOrderPhotoBinary, uploadOrderPhoto } from './order-photos.js';
+import { createFixedWindowLimiter } from './rate-limit.js';
+import { MAX_PHOTO_BYTES } from './storage.js';
 
-export function createOrderRouter({ database, requireUser }) {
+export function createOrderRouter({
+  database,
+  requireUser,
+  photoStorage = null,
+  now = Date.now,
+  maxEntries,
+}) {
   const router = Router();
   router.use(requireUser);
+
+  const photoUploadLimiter = createFixedWindowLimiter({
+    maximum: 30,
+    windowMs: 15 * 60 * 1000,
+    keyGenerator: (request) => request.user.uid,
+    message: '上傳照片過於頻繁，請稍後再試。',
+    now,
+    maxEntries,
+  });
+  const rawPhotoBody = express.raw({
+    type: ['image/jpeg', 'image/png', 'image/webp'],
+    limit: MAX_PHOTO_BYTES,
+  });
+
   const requireRole = (role) => (request, response, next) => {
     if (request.user.role !== role)
       return response.status(403).json({
@@ -56,6 +79,33 @@ export function createOrderRouter({ database, requireUser }) {
   router.get('/:id', async (req, res) =>
     res.json(await getOrderDetails(database, req.user, req.params.id)),
   );
+  router.get('/:id/photos/:photoId', async (req, res) => {
+    const { buffer, mimeType } = await getOrderPhotoBinary(
+      database,
+      photoStorage,
+      req.user,
+      req.params.id,
+      req.params.photoId,
+    );
+    res.set({
+      'Content-Type': mimeType,
+      'Content-Disposition': 'inline',
+      'Cache-Control': 'private, max-age=300',
+    });
+    res.send(buffer);
+  });
+  router.post('/:id/photos', photoUploadLimiter, rawPhotoBody, async (req, res) => {
+    const photo = await uploadOrderPhoto(
+      database,
+      photoStorage,
+      req.user,
+      req.params.id,
+      req.query.kind,
+      req.body,
+      req.get('content-type'),
+    );
+    res.status(201).json({ photo });
+  });
   router.post('/:id/assign', admin, async (req, res) =>
     res.json({ order: await assignOrder(database, req.params.id, req.body?.driverId) }),
   );

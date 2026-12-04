@@ -502,6 +502,31 @@
               <label id="order-exception-label" for="order-exception-text">原因</label>
               <textarea id="order-exception-text" rows="5"></textarea>
               <p class="field-help"><span id="order-exception-count">0</span> / 300</p>
+              <div id="order-exception-photo-group" class="photo-upload-field" hidden>
+                <label id="order-exception-photo-label" for="order-exception-photo"
+                  >舉證照片 <span class="optional">選填</span></label
+                >
+                <input
+                  id="order-exception-photo"
+                  class="photo-file-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  capture="environment"
+                />
+                <div id="order-exception-photo-preview" class="photo-preview" hidden>
+                  <img id="order-exception-photo-img" alt="已選取的照片預覽" />
+                  <div class="photo-preview-info">
+                    <span id="order-exception-photo-meta" class="photo-preview-meta"></span>
+                    <button
+                      id="order-exception-photo-clear"
+                      type="button"
+                      class="secondary photo-clear-button"
+                    >
+                      移除
+                    </button>
+                  </div>
+                </div>
+              </div>
             </fieldset>
           </div>
           <div class="dialog-actions">
@@ -641,7 +666,8 @@
                   </div>
                   <span id="order-photo-count" class="order-proof-count">0 張</span>
                 </div>
-                <div class="order-proof-empty">
+                <ul id="order-proof-gallery" class="order-proof-gallery" hidden></ul>
+                <div id="order-proof-empty" class="order-proof-empty">
                   <span class="order-proof-icon" aria-hidden="true">
                     <svg
                       viewBox="0 0 24 24"
@@ -657,10 +683,8 @@
                       <circle cx="12" cy="12.5" r="3.5" />
                     </svg>
                   </span>
-                  <p class="order-proof-empty-title">尚未有配送照片</p>
-                  <p class="order-proof-empty-text">
-                    目前只保存配送狀態；照片儲存功能啟用後，簽收與異常舉證照片會顯示於此。
-                  </p>
+                  <p class="order-proof-empty-title">尚未上傳照片</p>
+                  <p class="order-proof-empty-text">簽收及異常舉證照片會顯示於此。</p>
                 </div>
               </aside>
             </div>
@@ -694,12 +718,63 @@
               <dd id="order-deliver-address"></dd>
             </div>
           </dl>
+          <div class="photo-upload-field">
+            <label for="order-deliver-photo">簽收照片 <span class="optional">選填</span></label>
+            <input
+              id="order-deliver-photo"
+              class="photo-file-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+            />
+            <div id="order-deliver-photo-preview" class="photo-preview" hidden>
+              <img id="order-deliver-photo-img" alt="簽收照片預覽" />
+              <div class="photo-preview-info">
+                <span id="order-deliver-photo-meta" class="photo-preview-meta"></span>
+                <button
+                  id="order-deliver-photo-clear"
+                  type="button"
+                  class="secondary photo-clear-button"
+                >
+                  移除
+                </button>
+              </div>
+            </div>
+          </div>
           <p id="order-deliver-feedback" class="error" role="status" tabindex="-1"></p>
           <div class="order-confirm-actions">
             <button id="order-deliver-cancel" class="secondary" type="button">取消</button>
             <button id="order-deliver-confirm" class="primary" type="submit">確認已送達</button>
           </div>
         </form>
+      </dialog>
+      <dialog
+        id="order-photo-lightbox"
+        class="order-lightbox"
+        aria-labelledby="order-lightbox-kind"
+      >
+        <div class="order-lightbox-head">
+          <div class="order-lightbox-title">
+            <span id="order-lightbox-kind" class="status-label"></span>
+            <span id="order-lightbox-meta" class="order-lightbox-meta"></span>
+          </div>
+          <button
+            id="order-lightbox-close"
+            type="button"
+            class="dialog-close"
+            aria-label="關閉照片預覽"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="order-lightbox-stage">
+          <img id="order-lightbox-image" alt="訂單照片放大預覽" />
+        </div>
+        <div id="order-lightbox-nav" class="order-lightbox-nav" hidden>
+          <button id="order-lightbox-prev" type="button" class="secondary">上一張</button>
+          <span id="order-lightbox-counter" class="order-lightbox-counter"></span>
+          <button id="order-lightbox-next" type="button" class="secondary">下一張</button>
+        </div>
       </dialog>
     </div>
     <p id="notification" class="notification" role="status" aria-live="polite" hidden></p>

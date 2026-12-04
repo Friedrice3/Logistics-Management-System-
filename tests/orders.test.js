@@ -799,11 +799,33 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
     },
   ];
   let lastEventSql = '';
+  let lastPhotoSql = '';
+  const photoRows = [
+    {
+      photo_id: '11111111-1111-4111-8111-111111111111',
+      oid: '77',
+      kind: 'damage',
+      mime_type: 'image/jpeg',
+      size_bytes: 12345,
+      uploaded_by: 'S1',
+      created_at: '2026-12-01T02:00:00.000Z',
+      uploader_customer_name: null,
+      uploader_customer_family_name: null,
+      uploader_customer_given_name: null,
+      uploader_staff_family_name: 'Lee',
+      uploader_staff_given_name: 'Driver',
+      uploader_admin_name: null,
+    },
+  ];
   const database = {
     async query(sql, parameters) {
       if (sql.includes('FROM lms2.order_events')) {
         lastEventSql = sql;
         return { rowCount: eventRows.length, rows: eventRows };
+      }
+      if (sql.includes('FROM lms2.order_photos')) {
+        lastPhotoSql = sql;
+        return { rowCount: photoRows.length, rows: photoRows };
       }
       if (sql.includes('FROM lms2.orders o')) {
         if (parameters[1] === 'C2') return { rowCount: 0, rows: [] };
@@ -815,6 +837,10 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
 
   const admin = await getOrderDetails(database, { uid: 'A1', role: 3 }, '77');
   assert.match(lastEventSql, /LEFT JOIN lms2\.admins ea/);
+  assert.match(lastPhotoSql, /LEFT JOIN lms2\.admins ua/);
+  assert.equal(admin.photos.length, 1);
+  assert.equal(admin.photos[0].uploadedBy, 'S1');
+  assert.equal(admin.photos[0].uploadedByName, 'Lee Driver');
   assert.equal(admin.order.exceptionBy, 'S1');
   assert.equal(admin.order.exceptionByRole, '送貨員');
   assert.equal(admin.order.exceptionByName, 'Lee Driver');
@@ -829,6 +855,11 @@ test('getOrderDetails returns history but never leaks internal actor UIDs to Cus
   const customer = await getOrderDetails(database, { uid: 'C1', role: 1 }, '77');
   assert.doesNotMatch(lastEventSql, /lms2\.admins/);
   assert.doesNotMatch(lastEventSql, /actor_staff_given_name/);
+  assert.doesNotMatch(lastPhotoSql, /lms2\.admins/);
+  assert.equal(customer.photos.length, 1);
+  assert.equal(Object.hasOwn(customer.photos[0], 'uploadedBy'), false);
+  assert.equal(customer.photos[0].uploadedByRole, '送貨員');
+  assert.equal(customer.photos[0].uploadedByName, 'Lee');
   assert.equal(Object.hasOwn(customer.order, 'exceptionBy'), false);
   assert.equal(customer.order.exceptionByRole, '送貨員');
   assert.equal(customer.order.exceptionByName, 'Lee');
