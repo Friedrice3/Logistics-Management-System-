@@ -186,6 +186,7 @@ form.addEventListener('submit', async (event) => {
   showFeedback(formFeedback, '');
   setFormBusy(form, submit, true, '建立管理員帳戶', '建立中…');
   for (const button of createCloseButtons) button.disabled = true;
+  let refocusCurrentPassword = false;
   try {
     const { user } = await request('/api/admin/admins', { method: 'POST', body: data });
     form.reset();
@@ -198,13 +199,16 @@ form.addEventListener('submit', async (event) => {
     } else {
       if (error.status === 403) {
         currentPasswordInput.value = '';
-        currentPasswordInput.focus();
+        refocusCurrentPassword = true;
       }
       showFeedback(formFeedback, error.message);
     }
   } finally {
     setFormBusy(form, submit, false, '建立管理員帳戶', '建立中…');
     for (const button of createCloseButtons) button.disabled = false;
+    if (refocusCurrentPassword && createDialog.open) {
+      currentPasswordInput.focus();
+    }
   }
 });
 
