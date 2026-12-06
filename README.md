@@ -18,6 +18,10 @@
   基於 Node.js、Express 與 PostgreSQL（<code>lms2</code>）的三角色物流管理系統（Logistics Management System）。
 </p>
 
+<p align="center">
+  Try our live demo! : https://parcel-lms.onrender.com
+</p>
+
 > [!CAUTION]
 > **安全與協作規範（使用前必讀）**
 >
