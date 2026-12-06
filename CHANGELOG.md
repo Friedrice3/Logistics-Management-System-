@@ -1,6 +1,47 @@
 # 更新紀錄
 
-## 2026-12-02｜未發佈｜送貨員配送路線預覽
+## 2026-12-06｜已發佈｜Brevo HTTPS 郵件發送與線上 Live Demo
+
+- 新增 Brevo Transactional Email HTTPS API v3 發信支援（`src/mailer.js`，走 443 埠並含 15 秒逾時保護），設定 `BREVO_API_KEY` 與 `MAIL_FROM`（或沿用 `SMTP_USER`）即可在封鎖 SMTP 外連埠的平台（如 Render Free Tier）寄出密碼重設郵件，同時保留 Nodemailer SMTP 向下相容。
+- 更新 `.env.example`，補齊 Brevo 離線單元測試與 Brevo API Key 防外洩掃描規則；`npm test` 離線測試增至 76 項。
+- 將 `README.md` 切換為英文主頁、繁體中文版移至 `README.zh.md`（移除重複的 `README.en.md`），並補上 Live Demo 網址、11 張資料表與最新測試統計。
+
+## 2026-12-04｜已發佈｜退件申請次數上限與端點限流
+
+- 不變更資料表結構，依 `lms2.order_events` 歷史紀錄限制每筆訂單最多申請退件 3 次，達上限後阻擋重複申請。
+- 為 `POST /api/orders/:id/return-request` 補上獨立固定視窗限流與對應單元／整合測試。
+
+## 2026-12-04｜已發佈｜包裹物流追蹤、彈窗地圖與 MIT 開源授權
+
+- 新增 `lms2.track` 資料表與 006 migration；訂單於建立、派單、開始配送、送達、回報損壞及確認退貨時自動原子寫入系統里程碑節點。
+- 開放指派送貨員於派送中（狀態 3）透過 `POST /api/orders/:id/tracks` 回報目前位置、選填 GPS 經緯度與備註（每單上限 50 筆、受獨立限流保護）。
+- 管理員與客戶可在訂單詳情頁檢視唯讀物流時間軸，並按需開啟 Leaflet 彈窗地圖，同時呈現軌跡節點與透過 `GET /api/orders/:id/destination` 定位之收件終點。
+- 送貨員端新增可點擊狀態計數卡快速篩選訂單；專案加入 MIT `LICENSE` 與完整技術棧／第三方服務署名。
+
+## 2026-12-04｜已發佈｜訂單簽收與異常憑證相片上傳
+
+- 新增 `lms2.order_photos` 資料表與 005 migration，支援確認送達、回報損壞與申請退件時選填上傳舉證照片（上限 2 MB、限 JPEG/PNG/WebP）。
+- 前端以 `<canvas>` 自動縮壓大圖（超過 1.5 MB 自動縮放至 ≤ 1600px）；後端驗證二進位 Magic Bytes、強制 RBAC 隔離並於寫入失敗時清理孤兒檔案。
+- 串接 Supabase Storage 私有 Bucket REST API（支援新版不透明 `sb_secret_*` 金鑰），照片經同源 `GET /api/orders/:id/photos/:photoId` 代理串流並於詳情頁燈箱檢視，不暴露儲存服務網址。
+
+## 2026-12-04｜已發佈｜GitHub Actions CI、統一限流與純實色 UI/UX 升級
+
+- 新增 `.github/workflows/ci.yml`，於每次 push / PR 自動執行 Node.js 22 單元測試、Prettier 格式檢查與 PostgreSQL 17 服務容器整合測試。
+- 統一配送路線 API 與管理員二次驗證限流至 `createFixedWindowLimiter`，補強配送路線競態條件、OSRM 路由設定驗證、生日範圍與地址 Unicode 長度驗證。
+- 介面升級純實色設計，新增送貨員卡片視圖、指派抽屜卡片與密碼長度提示／顯示切換控制，並移除過時報告草稿。
+
+## 2026-12-03｜已發佈｜管理員目錄與二次驗證新增管理員
+
+- 新增 Admin 專用 `/admins` 頁面與 `GET/POST /api/admin/admins` API，列出所有管理員並標記目前登入帳戶。
+- 建立新管理員須輸入目前登入管理員密碼，後端於同一資料庫交易內以 `FOR UPDATE` 驗證並受每管理員獨立限流保護；系統不提供刪除管理員介面以防止誤鎖。
+
+## 2026-12-03｜已發佈｜異常審計歷程與系統安全加固
+
+- 新增 `lms2.order_events` 不可變審計表與 004 migration，完整記錄異常與退件處理歷程，並加強角色隱私過濾（Customer 不接收內部處理人 UID）。
+- 重設密碼 token 驗證改為 `POST /api/reset-password/verify` JSON body（不再使用 URL query），並加入 `Referrer-Policy: no-referrer` 與 `Cache-Control: no-store`。
+- 新增 `tests/security-hygiene.test.js` 機密防外洩掃描測試，自動阻擋真實 Supabase URL、Pooler Host、遠端連線字串與 Secret Key 進入程式碼或文件。
+
+## 2026-12-03｜已發佈｜送貨員配送路線規劃（測試版）
 
 - 新增送貨員配送路線頁，自動載入自己的配送中訂單，支援選單、出發點定位、地圖修正及多站排序。
 - 支援最後一站結束或返回起點，顯示路線、里程、預計行車時間及下一站。
@@ -18,6 +59,12 @@
 - 新增 `POST /api/orders/:id/damage`、`/return-request`、`/resolve-exception`，全部經 Session 及同源 JSON 檢查。
 - 前端補齊狀態 5/6/7 篩選、標籤、角色操作按鈕與異常原因／備註詳情；新增異常處理表單彈窗。
 - 新增單元及整合測試，`npm test` 現有 34 項全部通過。
+
+## 2026-12-02｜已發佈｜電郵重設密碼、司機接單計數與右側抽屜表單
+
+- 新增 `/forgot-password` 與 `/reset-password` 密碼重設流程及 002 migration（`reset_token_hash`、`reset_expires_at`），寄出 15 分鐘單次有效重設連結（60 秒冷卻、統一公開回應防枚舉、重設後撤銷所有 Session）。
+- 送貨員端與管理員頁補上已指派與配送中訂單數顯示。
+- 將主要表單彈窗重構為右側滑出抽屜（`drawers.css` / `drawers.js`），統一操作體驗並適配行動版。
 
 ## 2026-11-07｜已發佈｜單一 Session 登入
 
