@@ -104,6 +104,95 @@ test('mail configuration requires a trusted reset URL and complete SMTP credenti
   );
 });
 
+test('Brevo HTTPS API mailer validates config, sends expected payload, and surfaces HTTP errors', async () => {
+  assert.throws(() => createMailer({ BREVO_API_KEY: 'test-brevo-key' }));
+  assert.throws(() =>
+    createMailer({
+      BREVO_API_KEY: 'test-brevo-key',
+      MAIL_FROM: 'invalid-email',
+      APP_BASE_URL: 'https://example.invalid',
+    }),
+  );
+  assert.throws(() =>
+    createMailer({
+      BREVO_API_KEY: 'test-brevo-key',
+      MAIL_FROM: 'sender@example.invalid',
+      APP_BASE_URL: 'http://untrusted.example.invalid',
+    }),
+  );
+  assert.throws(() =>
+    createMailer({
+      MAIL_FROM: 'sender@example.invalid',
+      APP_BASE_URL: 'https://example.invalid',
+    }),
+  );
+
+  const requests = [];
+  const mailer = createMailer(
+    {
+      BREVO_API_KEY: '  test-brevo-key  ',
+      MAIL_FROM: 'sender@example.invalid',
+      APP_BASE_URL: 'https://example.invalid',
+    },
+    {
+      async fetchImpl(url, options) {
+        requests.push({ url, options });
+        return { ok: true, status: 201 };
+      },
+    },
+  );
+  const token = 'c'.repeat(64);
+  await mailer.sendPasswordReset({ to: 'user@example.invalid', token });
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://api.brevo.com/v3/smtp/email');
+  assert.equal(requests[0].options.method, 'POST');
+  assert.equal(requests[0].options.headers['api-key'], 'test-brevo-key');
+  assert.equal(requests[0].options.headers['Content-Type'], 'application/json');
+  assert.ok(requests[0].options.signal);
+  const body = JSON.parse(requests[0].options.body);
+  assert.deepEqual(body.sender, { name: 'Parcel', email: 'sender@example.invalid' });
+  assert.deepEqual(body.to, [{ email: 'user@example.invalid' }]);
+  assert.ok(body.textContent.includes(`https://example.invalid/reset-password?token=${token}`));
+  assert.ok(body.htmlContent.includes(`https://example.invalid/reset-password?token=${token}`));
+
+  // Falls back to SMTP_USER as sender and takes precedence over SMTP when BREVO_API_KEY is set.
+  let fallbackSender;
+  const fallbackMailer = createMailer(
+    {
+      BREVO_API_KEY: 'test-brevo-key',
+      SMTP_USER: 'fallback@example.invalid',
+      SMTP_PASS: 'ignored-smtp-pass',
+      APP_BASE_URL: 'https://example.invalid',
+    },
+    {
+      async fetchImpl(_url, options) {
+        fallbackSender = JSON.parse(options.body).sender.email;
+        return { ok: true, status: 201 };
+      },
+    },
+  );
+  await fallbackMailer.sendPasswordReset({ to: 'user@example.invalid', token });
+  assert.equal(fallbackSender, 'fallback@example.invalid');
+
+  // Non-2xx Brevo responses reject with a structured error code for server logs.
+  const failingMailer = createMailer(
+    {
+      BREVO_API_KEY: 'test-brevo-key',
+      MAIL_FROM: 'sender@example.invalid',
+      APP_BASE_URL: 'https://example.invalid',
+    },
+    {
+      async fetchImpl() {
+        return { ok: false, status: 401 };
+      },
+    },
+  );
+  await assert.rejects(failingMailer.sendPasswordReset({ to: 'user@example.invalid', token }), {
+    code: 'BREVO_HTTP_401',
+  });
+});
+
 test('password reset token verification uses POST JSON body instead of GET query', async (t) => {
   const validToken = 'a'.repeat(64);
   const validDigest = tokenHash(validToken);

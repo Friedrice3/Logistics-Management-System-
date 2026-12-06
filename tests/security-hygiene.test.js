@@ -29,6 +29,10 @@ const SECRET_RULES = [
     name: 'Supabase secret API key',
     pattern: new RegExp('sb_' + 'secret_[A-Za-z0-9_-]+'),
   },
+  {
+    name: 'Brevo API key',
+    pattern: new RegExp('xkey' + 'sib-[A-Za-z0-9-]+'),
+  },
 ];
 
 function findLeaks(content) {
@@ -78,6 +82,7 @@ test('secret scanner catches real Supabase URIs and keys while allowing local pl
   assert.ok(findLeaks('https://abcd1234.' + 'supabase.co').length > 0);
   assert.ok(findLeaks('postgresql://user:pass@remote.example.com:5432/postgres').length > 0);
   assert.ok(findLeaks('sb_' + 'secret_abc12345').length > 0);
+  assert.ok(findLeaks('xkey' + 'sib-abc12345-xyz').length > 0);
 });
 
 test('repository docs and source files do not contain real database URIs or secrets', async () => {
