@@ -75,7 +75,7 @@ Open the URL printed in the terminal (e.g., `http://localhost:3001/login`). Do n
 
 ## Accounts, Security & Admin Management
 
-- **Table-backed roles**: No `PermissionRole` column is trusted or stored; backend roles are derived directly from the source table (`customers` / `staff` / `admins`). PostgreSQL generates prefixed UIDs (`C*`, `S*`, `A*`), and cross-table triggers enforce case-insensitive login-name and email uniqueness across all three tables.
+- **Table-backed roles**: Backend roles are derived directly from the source table (`customers` / `staff` / `admins`). PostgreSQL generates prefixed UIDs (`C*`, `S*`, `A*`), and cross-table triggers enforce case-insensitive login-name and email uniqueness across all three tables.
 - **Passwords & Sessions**: Salted `scrypt` hashes are stored in `lms2.passwords` in the same transaction as account creation (with deferrable foreign keys checked at `COMMIT`). Sessions use `HttpOnly`, `SameSite=Strict` cookies with SHA-256 token digests stored in `lms2.sessions` (8-hour TTL, single active session per UID).
 - **Password Change & Email Recovery**: Passwords must be 12–256 characters; changing or resetting revokes all sessions immediately. All roles share `/forgot-password` for 15-minute single-use recovery links via Brevo HTTPS API (`BREVO_API_KEY` + `MAIL_FROM`) or SMTP (60-second cooldown, 5 requests per 15 minutes per IP; tokens verified via POST JSON body).
 - **Driver Directory (`/drivers`)**: Admins view all drivers, delivery methods (`1` On Foot, `2` Motorcycle, `3` Car), live active workloads (statuses 2 & 3 only, cap 10), and create new driver accounts.
@@ -153,31 +153,35 @@ Drivers with active `OUT_FOR_DELIVERY` orders can compute an optimized stop sequ
 ## Project Layout
 
 ```text
-public/
-  pages/       login.html, register.html, forgot-password.html, reset-password.html,
-               orders.html, routes.html, drivers.html, admins.html, profile.html, password.html
-  js/          Page modules; shared/ (api, workspace, drawers, password, photos), orders/ (forms, view, tracking-map), routes/
-  css/         base.css, auth.css, workspace.css, drawers.css, orders.css, routes.css
-src/
-  server.js            HTTP startup, environment/schema checks, graceful shutdown
-  application.js       Express routes, CSP, session middleware, rate limits, error handling
-  users.js             Account queries, registration, re-authenticated Admin creation, profile/password
-  password-reset.js    Email password recovery and token lifecycle
-  orders.js            Transactional order creation, assignment locking, state machine, audit events
-  order-photos.js      Proof photo RBAC, orphan-cleanup persistence, and proxy streaming
-  order-tracking.js    Tracking RBAC, automatic lifecycle milestones, and driver location updates
-  order-routes.js      Order, photo, and tracking API routes and role guards
-  order-validation.js  Field limits, search parsing, Unicode length checks, cm/mm conversion
-  storage.js           Supabase Storage REST client, magic-byte detector, and in-memory test store
-  delivery-routes.js   Driver route planning API
-  routing/             Geocoding, OSRM matrix/route client, Held–Karp stop optimization
-  auth.js / db.js      scrypt hashing, SHA-256 token digest, PostgreSQL pool & TLS config
-  rate-limit.js / mailer.js
-database/      schema.sql (11 lms2 tables) and migrations/ (002–006 up/down SQL)
-scripts/       setup.js, initialize.js, migrate-*.js
-tests/         Offline unit & secret-hygiene tests; integration/orders.test.js (local PostgreSQL)
-docs/assets/   README brand artwork
-certs/         Local TLS certificate directory (.gitignored, never committed)
+.
+├── public/
+│   ├── pages/                 HTML views (login, register, orders, routes, drivers, admins, etc.)
+│   ├── js/                    Page modules, shared/ utilities, orders/ & routes/ controllers
+│   └── css/                   base, auth, workspace, drawers, orders, and routes stylesheets
+├── src/
+│   ├── server.js              HTTP startup, env/schema checks, graceful shutdown
+│   ├── application.js         Express app, CSP, session middleware, rate limits, error handling
+│   ├── users.js               Account queries, registration, re-authenticated Admin creation
+│   ├── password-reset.js      Email password recovery and token lifecycle
+│   ├── orders.js              Order transactions, assignment locking, state machine, audit log
+│   ├── order-photos.js        Proof photo RBAC, orphan cleanup, and proxy streaming
+│   ├── order-tracking.js      Tracking RBAC, automatic milestones, and driver location updates
+│   ├── order-routes.js        Order, photo, and tracking API routes and role guards
+│   ├── order-validation.js    Field limits, search parsing, Unicode checks, cm/mm conversion
+│   ├── storage.js             Supabase Storage REST client, magic-byte check, in-memory mock
+│   ├── delivery-routes.js     Driver route planning API
+│   ├── routing/               Geocoding, OSRM matrix/route client, Held–Karp optimization
+│   ├── auth.js & db.js        scrypt hashing, SHA-256 token digest, PostgreSQL pool & TLS
+│   ├── rate-limit.js          Fixed-window rate limiter with max-entry eviction
+│   └── mailer.js              Brevo HTTPS API v3 & Nodemailer SMTP password reset mailer
+├── database/
+│   ├── schema.sql             Complete lms2 schema (11 tables, triggers, constraints)
+│   └── migrations/            Incremental 002–006 up/down SQL migrations
+├── scripts/                   setup.js, initialize.js, and migrate-*.js CLI runners
+├── tests/                     76 offline unit/security tests & integration/orders.test.js (PG)
+├── .github/workflows/ci.yml   GitHub Actions CI (Node 22 unit tests, Prettier, Postgres 17)
+├── docs/assets/               README brand artwork
+└── certs/                     Local TLS CA directory (.gitignored, never committed)
 ```
 
 ---

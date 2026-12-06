@@ -75,7 +75,7 @@ npm start
 
 ## 帳戶、安全與管理員機制
 
-- **分表識別角色**：系統不再儲存 `PermissionRole`，後端直接以帳戶來源表（`customers` / `staff` / `admins`）決定角色；PostgreSQL 自動產生前綴流水號（`C*` / `S*` / `A*`），並以跨表觸發器強制登入名稱與電郵不分大小寫唯一。
+- **分表識別角色**：後端直接以帳戶來源表（`customers` / `staff` / `admins`）決定角色；PostgreSQL 自動產生前綴流水號（`C*` / `S*` / `A*`），並以跨表觸發器強制登入名稱與電郵不分大小寫唯一。
 - **自建密碼與 Session**：密碼以 `scrypt` 搭配隨機 salt 儲存於 `lms2.passwords`（與帳戶於同一交易寫入，外鍵延後至 `COMMIT` 檢查）；登入核發 `HttpOnly`、`SameSite=Strict` Cookie，資料庫僅保存 token 的 SHA-256 摘要（預設 8 小時，單帳戶單一有效工作階段）。
 - **修改與郵件重設密碼**：新密碼長度須為 12–256 字元，修改或重設完成後立即撤銷所有 Session。全角色共用 `/forgot-password` 透過 Brevo HTTPS API（`BREVO_API_KEY` + `MAIL_FROM`）或 SMTP 寄出 15 分鐘一次性重設連結（60 秒冷卻，單來源 IP 每 15 分鐘上限 5 次；token 僅以 POST JSON body 驗證）。
 - **送貨員名單（`/drivers`）**：管理員可查閱所有送貨員資料、派件方式（1 步兵、2 電單車、3 私家車）、即時進行中訂單數（僅計狀態 2/3，上限 10 單）並建立新送貨員。
@@ -153,31 +153,35 @@ npm start
 ## 專案結構
 
 ```text
-public/
-  pages/       login.html、register.html、forgot-password.html、reset-password.html、
-               orders.html、routes.html、drivers.html、admins.html、profile.html、password.html
-  js/          各頁對應模組；shared/（api、workspace、drawers、password、photos）、orders/（forms、view、tracking-map）、routes/
-  css/         base.css、auth.css、workspace.css、drawers.css、orders.css、routes.css
-src/
-  server.js            HTTP 啟動、環境／資料庫結構檢查與優雅關閉
-  application.js       Express 路由、CSP、Session 驗證、限流與錯誤處理
-  users.js             三角色帳戶查詢、註冊、管理員二次驗證、資料與密碼修改
-  password-reset.js    郵件重設密碼與 token 生命週期
-  orders.js            訂單交易、派單併發鎖定、狀態機與異常審計
-  order-photos.js      訂單照片權限、寫入防孤兒與代理讀取邏輯
-  order-tracking.js    物流軌跡權限、自動節點寫入與送貨員位置回報邏輯
-  order-routes.js      訂單、照片與物流追蹤 API 路由與角色守衛
-  order-validation.js  欄位限制、搜尋驗證、Unicode 計數與 cm/mm 換算
-  storage.js           Supabase Storage REST 客戶端、Magic Bytes 驗證與測試記憶體儲存
-  delivery-routes.js   送貨員配送路線規劃 API
-  routing/             地理編碼、OSRM 路線矩陣與 Held–Karp 排序模組
-  auth.js / db.js      scrypt 雜湊、SHA-256 token 摘要、PostgreSQL Pool 與 TLS
-  rate-limit.js / mailer.js
-database/      schema.sql（lms2 十一張表）與 migrations/（002–006 升降級 SQL）
-scripts/       setup.js、initialize.js、migrate-*.js
-tests/         單元與安全防洩漏測試；integration/orders.test.js（本機 PostgreSQL 整合測試）
-docs/assets/   README 品牌圖示
-certs/         本機憑證目錄（已列入 .gitignore，絕不提交）
+.
+├── public/
+│   ├── pages/                 HTML 頁面（登入、註冊、訂單、路線、送貨員、管理員等）
+│   ├── js/                    各頁模組、shared/ 共用工具、orders/ 與 routes/ 模組
+│   └── css/                   base、auth、workspace、drawers、orders、routes 樣式表
+├── src/
+│   ├── server.js              HTTP 啟動、環境／資料庫結構檢查與優雅關閉
+│   ├── application.js         Express 路由、CSP、Session 驗證、限流與錯誤處理
+│   ├── users.js               三角色帳戶查詢、註冊、管理員二次驗證與個人設定
+│   ├── password-reset.js      郵件重設密碼與 token 生命週期
+│   ├── orders.js              訂單交易、派單併發鎖定、狀態機與異常審計
+│   ├── order-photos.js        訂單照片權限、寫入防孤兒與代理串流邏輯
+│   ├── order-tracking.js      物流軌跡權限、自動節點寫入與送貨員位置回報
+│   ├── order-routes.js        訂單、照片與物流追蹤 API 路由與角色守衛
+│   ├── order-validation.js    欄位限制、搜尋驗證、Unicode 計數與 cm/mm 換算
+│   ├── storage.js             Supabase Storage REST 客戶端、Magic Bytes 驗證與測試儲存
+│   ├── delivery-routes.js     送貨員配送路線規劃 API
+│   ├── routing/               地理編碼、OSRM 路線矩陣與 Held–Karp 排序模組
+│   ├── auth.js & db.js        scrypt 雜湊、SHA-256 token 摘要、PostgreSQL Pool 與 TLS
+│   ├── rate-limit.js          固定視窗限流與上限淘汰機制
+│   └── mailer.js              Brevo HTTPS API v3 與 Nodemailer SMTP 郵件發送
+├── database/
+│   ├── schema.sql             完整 lms2 結構（11 張資料表、觸發器與約束）
+│   └── migrations/            002–006 資料庫升級與回滾 SQL
+├── scripts/                   setup.js、initialize.js 與 migrate-*.js 腳本
+├── tests/                     76 項離線單元／防外洩測試與 integration/orders.test.js
+├── .github/workflows/ci.yml   GitHub Actions CI（Node 22 測試、Prettier、Postgres 17）
+├── docs/assets/               README 品牌圖示
+└── certs/                     本機 TLS 憑證目錄（已列入 .gitignore，絕不提交）
 ```
 
 ---
